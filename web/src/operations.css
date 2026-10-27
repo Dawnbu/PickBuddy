@@ -1,0 +1,93 @@
+.ops .op-form,
+.ops .op-text {
+  display: grid;
+  gap: 14px;
+  padding: 20px;
+  overflow-wrap: anywhere;
+  font-size: 14px;
+}
+.ops .op-form label {
+  display: grid;
+  gap: 7px;
+  min-width: 0;
+}
+.ops .op-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr));
+  gap: 14px;
+}
+.ops .op-form label.op-check {
+  display: flex;
+  align-items: center;
+}
+.ops .op-check input {
+  height: auto;
+  width: auto;
+  accent-color: var(--orange);
+}
+.ops .op-form textarea {
+  resize: vertical;
+  min-height: 100px;
+  border: 1px solid var(--edge);
+  border-radius: 9px;
+  padding: 10px;
+  font: inherit;
+}
+.ops .op-form button {
+  justify-self: start;
+}
+.ops .op-form [role="alert"] {
+  color: #ba370a;
+}
+.ops .governance .filters select {
+  width: auto;
+}
+.ops .op-long {
+  max-width: 340px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.ops .op-long small,
+.ops .op-long code {
+  display: block;
+  margin-top: 4px;
+}
+.ops .op-long summary {
+  cursor: pointer;
+  color: var(--orange);
+}
+.ops .governance blockquote,
+.ops .op-text p {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.ops .stage {
+  font-size: 12px;
+  padding: 4px 9px;
+  border-radius: 6px;
+  background: #edf2fb;
+  color: #365589;
+}
+.ops .stage.published {
+  background: #e6f6ee;
+  color: #087757;
+}
+.ops .stage.review,
+.ops .stage.open {
+  background: #fff1e4;
+  color: #ad4811;
+}
+
+@media (min-width: 821px) {
+  .ops aside nav {
+    min-height: 0;
+    overflow: auto;
+    scrollbar-width: thin;
+  }
+  .ops aside .section-label {
+    margin-top: 12px;
+  }
+  .ops aside nav a {
+    padding-block: clamp(4px, calc(2vh - 11px), 9px);
+  }
+}

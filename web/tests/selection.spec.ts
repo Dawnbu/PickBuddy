@@ -1,0 +1,337 @@
+import { test, expect, type Page } from "@playwright/test";
+
+test.use({ actionTimeout: 7000 });
+test("example composer and responsive layout", async ({ page }) => {
+  await page.goto("/");
+  for (const width of [1280, 390]) {
+    await page.setViewportSize({ width, height: 820 });
+    await page.getByRole("button", { name: "地铁通勤" }).click();
+    await expect(page.getByRole("textbox")).toHaveValue(/800/);
+    expect(
+      await page.evaluate(
+        () => document.documentElement.scrollWidth <= window.innerWidth,
+      ),
+    ).toBe(true);
+    await page.getByRole("button", { name: "新建会话" }).click();
+    await expect(page.getByRole("textbox")).toHaveValue("");
+  }
+});
+
+async function register(page: Page) {
+  await page.goto("/");
+  await page.getByRole("button", { name: "登录", exact: true }).click();
+  await page.getByRole("button", { name: "注册账号" }).click();
+  const dialog = page.getByRole("dialog");
+  const data = { username: "pb" + Date.now(), password: "demo-password-56789" };
+  await dialog.getByLabel("用户名").fill(data.username);
+  await dialog.getByLabel("密码").fill(data.password);
+  await dialog.getByText("注册账号", { exact: true }).last().click();
+  await page.getByText("已保存", { exact: true }).click();
+  await page.getByText("地铁通勤").click();
+  await page.getByLabel("发送").click();
+  await page.getByText("同意云端处理", { exact: true }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(page.getByLabel("选购需求")).toHaveValue(/800/);
+  return data;
+}
+
+test("edit during research and stop the replacement", async ({ page }) => {
+  test.skip(!process.env.PB_TEST_PASSWORD);
+  await register(page);
+  for (const price of [800, 600]) {
+    await page.getByLabel("选购需求").fill("慢速测试 预算" + price);
+    await page.getByLabel("发送").click();
+    await expect(page.locator(".user").last()).toHaveText(
+      "慢速测试 预算" + price,
+    );
+  }
+  await expect(page.locator(".line").first()).toContainText("条件已更新");
+  await page.getByRole("button", { name: "停止", exact: true }).click();
+  await expect(page.locator(".line").last()).toContainText("已停止研究");
+});
+
+test("account history, cross-device edits, privacy and deletion", async ({
+  page,
+  browser,
+}) => {
+  test.skip(!process.env.PB_TEST_PASSWORD);
+  const data = await register(page);
+  await page.getByLabel("发送").click();
+  await expect(page.locator(".answer")).toContainText("核对甲款");
+  await expect(page.locator(".compare")).toContainText("549");
+  const url = page.url();
+  const other = await browser.newPage({
+    viewport: { width: 390, height: 844 },
+  });
+  await other.goto(url);
+  const dialog = other.getByRole("dialog");
+  await dialog.getByLabel("用户名").fill(data.username);
+  await dialog.getByLabel("密码").fill(data.password);
+  await dialog.getByRole("button", { name: "登录", exact: true }).click();
+  await expect(other.locator(".answer")).toContainText("核对甲款");
+  await other.getByText("编辑", { exact: true }).click();
+  await other.getByLabel("预算", { exact: true }).fill("600");
+  await other.getByText("提交修改").click();
+  await expect(other.locator(".answer").last()).toContainText("甲超预算");
+  await expect(other.locator(".compare")).toHaveCount(1);
+  expect(
+    await other.evaluate(
+      () => document.documentElement.scrollWidth <= innerWidth,
+    ),
+  ).toBe(true);
+  if (process.env.PB_SCREENSHOTS)
+    await other.screenshot({
+      path: process.env.PB_SCREENSHOTS + "/mobile.png",
+      fullPage: true,
+    });
+  await other.close();
+  await page.reload();
+  await expect(page.locator(".answer")).toHaveCount(2);
+  await page.getByLabel("选购需求").fill("私人草稿");
+  await page.getByRole("button", { name: "新建会话" }).click();
+  await expect(page.getByLabel("选购需求")).toHaveValue("");
+  await page.getByLabel("搜索会话").fill("地铁");
+  await page.locator(".recent button").first().click();
+  await expect(page.getByLabel("选购需求")).toHaveValue("私人草稿");
+  await page.getByLabel(/管理 通勤/).click();
+  await page.getByLabel("会话标题").fill("我的耳机");
+  await page.getByText("保存标题").click();
+  await page.getByLabel("管理 我的耳机").click();
+  await page.getByText("删除会话", { exact: true }).click();
+  await page.getByText("确认永久删除").click();
+  await expect(page.locator(".user")).toHaveCount(0);
+  await page.getByText("个人中心").click();
+  await page.getByLabel("昵称").fill("新昵称");
+  await page.getByText("保存资料").click();
+  await expect(page.getByText("设置已保存")).toBeVisible();
+  await page.getByText("退出登录").click();
+  await expect(page.getByText("登录", { exact: true })).toBeVisible();
+});
+
+test("guest draft survives login and switching preserves a pending question", async ({
+  page,
+}) => {
+  test.skip(!process.env.PB_TEST_PASSWORD);
+  await page.goto("/");
+  const text = "追问测试 戴耳机听不清";
+  await page.getByLabel("选购需求").fill(text);
+  await page.getByLabel("发送").click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByLabel("用户名").fill("fixture");
+  await dialog.getByLabel("密码").fill("fixture-local-user");
+  await dialog.getByRole("button", { name: "登录", exact: true }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(page.getByLabel("选购需求")).toHaveValue(text);
+  await page.getByLabel("发送").click();
+  await expect(page.getByText("谁听不清？")).toBeVisible();
+  await page.getByRole("button", { name: "新建会话" }).click();
+  await page.getByLabel("搜索会话").fill("追问测试");
+  await page.locator(".recent button").first().click();
+  await expect(page.getByText("谁听不清？")).toBeVisible();
+  await page.getByRole("button", { name: "跳过", exact: true }).click();
+  await expect(page.locator(".user")).toHaveCount(2);
+  await expect(page.locator(".answer")).toHaveCount(2);
+});
+
+test("cloud selection, refresh and evidence", async ({ page }) => {
+  test.skip(
+    process.env.LIVE_MODEL !== "1",
+    "Explicit opt-in for paid cloud requests",
+  );
+  await register(page);
+  await page.getByRole("button", { name: "发送" }).click();
+  await expect(page.getByRole("button", { name: "停止" })).toBeVisible();
+  await page.reload();
+  await expect(page.locator(".answer")).toBeVisible({ timeout: 185000 });
+  await expect(page.locator(".answer")).toContainText("150");
+  await expect(page.locator(".card summary").first()).toContainText("699");
+  await page.locator(".card summary").first().click();
+  await expect(page.locator(".card").first()).toContainText("未计入");
+  await expect(page.locator(".compare")).toContainText("户外通话");
+  await expect(page.locator(".compare")).toContainText("乙款标准版");
+  await expect(page.getByText("Runtime Trace")).toHaveCount(0);
+  await page.setViewportSize({ width: 390, height: 844 });
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth <= window.innerWidth,
+    ),
+  ).toBe(true);
+  await page.getByRole("button", { name: "新建会话" }).click();
+  await expect(page.locator("article")).toHaveCount(0);
+});
+
+test("purchase, saved advice, confirmed hint and redacted feedback", async ({
+  page,
+}) => {
+  test.skip(!process.env.PB_TEST_PASSWORD);
+  await register(page);
+  const click = async (name: string) =>
+    page.getByRole("button", { name, exact: true }).first().click();
+  const shot = async (name: string) => {
+    if (process.env.PB_SCREENSHOTS)
+      await page.screenshot({
+        path: process.env.PB_SCREENSHOTS + "/" + name + ".png",
+      });
+  };
+  await page.getByLabel("发送").click();
+  await expect(page.locator(".answer")).toContainText("核对甲款");
+  await click("有帮助");
+  await expect(
+    page.getByRole("button", { name: "有帮助", exact: true }),
+  ).toHaveAttribute("aria-pressed", "true");
+  await click("保存方案");
+  await expect(page.getByText("已存方案")).toBeVisible();
+  await page.locator(".card summary").first().click();
+  await click("收藏商品");
+  await expect(page.getByText("已收藏", { exact: true }).first()).toBeVisible();
+  await page.locator(".card summary").nth(1).click();
+  await click("收藏内容");
+  await expect(page.locator(".item").getByText("已收藏").first()).toBeVisible();
+  await click("记为已购");
+  await page.getByLabel("实付金额（元）").fill("555.15");
+  await page.getByLabel("私人使用笔记").fill("私人夹头笔记");
+  await shot("purchase");
+  await click("确认保存");
+  await expect(page.getByText("已记录 · 已购买")).toBeVisible();
+  await click("纠错");
+  await page.getByLabel("纠错类型").selectOption("price");
+  await page.getByLabel("对应记录").selectOption({ index: 1 });
+  await page.getByLabel("问题说明").fill("报价不同 13812345678");
+  await click("确认提交");
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await page.getByLabel("选购需求").fill("耳机修好了，暂时不用买了");
+  await page.getByLabel("发送").click();
+  await click("确认决定 · 无需购买");
+  await click("确认保存");
+  await expect(page.getByText("已记录 · 无需购买")).toBeVisible();
+  await click("我的关注");
+  await expect(page.getByText("取消收藏")).toBeVisible();
+  await page.getByRole("button", { name: /内容 · 1/ }).click();
+  await click("取消收藏");
+  await expect(page.getByText("在口碑片段下收藏使用经验")).toBeVisible();
+  await click("个人中心");
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.getByRole("button", { name: /已购物品/ }).click();
+  await expect(page.getByText("私人夹头笔记")).toBeVisible();
+  await expect(page.locator(".personal-entry").first()).toContainText("555.15");
+  await shot("records");
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth <= innerWidth,
+    ),
+  ).toBe(true);
+  await click("添加物品");
+  await page.getByLabel("物品名称").fill("手工陶杯");
+  await page.getByLabel("购买日期").fill("2026-01-02");
+  await click("确认保存");
+  await expect(page.getByText("手工陶杯", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: /我的决定/ }).click();
+  await page.getByText(/变更历史 · 1/).click();
+  await expect(page.locator(".personal-entry details")).toContainText("已购买");
+  await page.getByRole("button", { name: /选购方案/ }).click();
+  await click("查看方案");
+  await expect(page.getByRole("dialog").locator(".compare")).toContainText(
+    "549",
+  );
+  await page.setViewportSize({ width: 1366, height: 920 });
+  await page.goto("/admin/feedback");
+  await page.getByLabel("账号").fill("tester");
+  await page.getByLabel("密码").fill(process.env.PB_TEST_PASSWORD!);
+  await click("登录");
+  await expect(page.getByText("当月有效帮助用户").locator("..")).toContainText(
+    "1 人",
+  );
+  await shot("feedback");
+  await page.getByRole("link", { name: "价格", exact: true }).click();
+  await expect(page.getByText(/报价不同/)).toBeVisible();
+  await expect(page.locator("body")).not.toContainText("13812345678");
+  await expect(page.locator("body")).not.toContainText("私人夹头笔记");
+  await expect(page.getByText("原始证据编号").locator("..")).toContainText(
+    /O[0-9]/,
+  );
+  await expect(page.getByText("查看原始工具调用")).toBeVisible();
+  await page.getByText("打开关联工单").click();
+  await expect(page.getByText("价格纠错 · 待分派")).toBeVisible();
+  await page.getByText("核对原始反馈、证据与工具调用").click();
+  await page.getByText("查看完整研究与证据").click();
+  await expect(
+    page.getByRole("heading", { name: "选购决策详情" }),
+  ).toBeVisible();
+});
+
+test("operations review, delivery and appeal across separate accounts", async ({
+  page,
+  browser,
+}) => {
+  test.skip(!process.env.PB_TEST_PASSWORD);
+  const click = (p: Page, name: string) =>
+    p.getByRole("button", { name, exact: true }).click();
+  await register(page);
+  await click(page, "个人中心");
+  await click(page, "提交隐私请求");
+  await page.getByLabel("请求说明").fill("如何查看个人消费记录");
+  await click(page, "确认提交");
+  await expect(page.getByText(/数据查阅请求 · 待分派/)).toBeVisible();
+  const owner = await browser.newPage({
+    viewport: { width: 1366, height: 900 },
+  });
+  const reviewer = await browser.newPage();
+  async function admin(p: Page, url: string, name: string) {
+    await p.goto(url);
+    await p.getByLabel("账号").fill(name);
+    await p.getByLabel("密码").fill(process.env.PB_TEST_PASSWORD!);
+    await click(p, "登录");
+  }
+  await admin(owner, "/admin/staff", "tester");
+  await owner.getByLabel("成员账号").fill("reviewer");
+  await owner.getByLabel("初始密码").fill(process.env.PB_TEST_PASSWORD!);
+  await owner.getByLabel("岗位角色").selectOption("reviewer");
+  await owner.getByLabel(/允许查看脱敏/).check();
+  await owner.getByLabel("操作原因").fill("独立复核");
+  await click(owner, "创建成员");
+  await expect(owner.getByRole("cell", { name: "reviewer" })).toBeVisible();
+  await owner.getByRole("link", { name: "工单中心" }).click();
+  await owner
+    .locator("tbody tr")
+    .filter({ hasText: "数据查阅请求" })
+    .getByRole("link")
+    .click();
+  const ticket = owner.url();
+  async function move(p: Page, button: string) {
+    await p.getByLabel("操作原因").fill("核验完成");
+    await click(p, button);
+  }
+  await move(owner, "分派");
+  await owner.getByLabel("答复内容").fill("在个人中心打开我的消费即可查看。");
+  await owner.getByLabel("影响范围").fill("本人账号");
+  await move(owner, "提交复核");
+  await expect(owner.getByText(/需要另一位管理员/)).toBeVisible();
+  await admin(reviewer, ticket, "reviewer");
+  await expect(reviewer.getByRole("link", { name: "后台成员" })).toHaveCount(0);
+  await move(reviewer, "复核通过");
+  await expect(reviewer.getByText(/数据查阅请求 · 待发布/)).toBeVisible();
+  await owner.reload();
+  await expect(owner.getByRole("button", { name: "发布答复" })).toBeVisible();
+  if (process.env.PB_SCREENSHOTS)
+    await owner.screenshot({
+      path: process.env.PB_SCREENSHOTS + "/publish.png",
+    });
+  await move(owner, "发布答复");
+  await expect(owner.getByText(/数据查阅请求 · 已发布/)).toBeVisible();
+  await page.reload();
+  await expect(
+    page.getByText("在个人中心打开我的消费即可查看。"),
+  ).toBeVisible();
+  await click(page, "提出申诉");
+  await page.getByLabel("申诉原因").fill("还需要查看消费决定历史");
+  await click(page, "确认提交");
+  await expect(page.getByText(/数据查阅请求 · 待分派/)).toBeVisible();
+  await owner.reload();
+  await expect(owner.getByText(/还需要查看消费决定历史/)).toBeVisible();
+  await owner.getByRole("link", { name: "审计记录" }).click();
+  await owner.getByLabel("全部操作").selectOption("changes");
+  await click(owner, "查询");
+  await expect(owner.getByRole("cell", { name: /用户申诉/ })).toBeVisible();
+  await owner.close();
+  await reviewer.close();
+});

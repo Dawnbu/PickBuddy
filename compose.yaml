@@ -1,0 +1,19 @@
+name: pickbuddy-v01
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: buddy
+      POSTGRES_DB: pickbuddy
+      POSTGRES_PASSWORD: ${PG_PASSWORD:?PG_PASSWORD required}
+    ports:
+      - "127.0.0.1:55438:5432"
+    volumes:
+      - runtime:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U buddy -d pickbuddy"]
+      interval: 3s
+      timeout: 3s
+      retries: 15
+volumes:
+  runtime:

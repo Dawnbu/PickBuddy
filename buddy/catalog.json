@@ -1,0 +1,280 @@
+{
+  "products": [
+    {
+      "spec": "A",
+      "name": "甲款标准版",
+      "in_ear": false
+    },
+    {
+      "spec": "B",
+      "name": "乙款标准版",
+      "in_ear": false
+    },
+    {
+      "spec": "C",
+      "name": "丙款降噪版",
+      "in_ear": true
+    },
+    {
+      "spec": "A2",
+      "name": "甲款运动版",
+      "in_ear": true
+    }
+  ],
+  "offers": [
+    {
+      "id": "O1",
+      "spec": "A",
+      "platform": "平台 A",
+      "seller": "声场自营",
+      "title": "甲款标准版 无线版",
+      "price": 69900,
+      "ship": 0,
+      "member_discount": 0,
+      "stock": true,
+      "valid_until": "2027-01-01"
+    },
+    {
+      "id": "O2",
+      "spec": "A",
+      "platform": "平台 B",
+      "seller": "云端数码",
+      "title": "甲款标准版 蓝牙耳机",
+      "price": 71900,
+      "ship": 0,
+      "member_discount": 7000,
+      "stock": true,
+      "valid_until": "2027-01-01"
+    },
+    {
+      "id": "O3",
+      "spec": "B",
+      "platform": "平台 A",
+      "seller": "声场自营",
+      "title": "乙款标准版 无线版",
+      "price": 53900,
+      "ship": 1000,
+      "member_discount": 0,
+      "stock": true,
+      "valid_until": "2027-01-01"
+    },
+    {
+      "id": "O4",
+      "spec": "B",
+      "platform": "平台 B",
+      "seller": "云端数码",
+      "title": "乙款标准版 蓝牙耳机",
+      "price": 57900,
+      "ship": 0,
+      "member_discount": 0,
+      "stock": true,
+      "valid_until": "2027-01-01"
+    },
+    {
+      "id": "O5",
+      "spec": "C",
+      "platform": "平台 A",
+      "seller": "声场自营",
+      "title": "丙款降噪版 无线版",
+      "price": 59900,
+      "ship": 0,
+      "member_discount": 0,
+      "stock": true,
+      "valid_until": "2027-01-01"
+    },
+    {
+      "id": "O6",
+      "spec": "C",
+      "platform": "平台 B",
+      "seller": "云端数码",
+      "title": "丙款降噪版 蓝牙耳机",
+      "price": 61900,
+      "ship": 0,
+      "member_discount": 0,
+      "stock": true,
+      "valid_until": "2027-01-01"
+    },
+    {
+      "id": "O7",
+      "spec": "A2",
+      "platform": "平台 A",
+      "seller": "声场自营",
+      "title": "甲款运动版 无线版",
+      "price": 62900,
+      "ship": 0,
+      "member_discount": 0,
+      "stock": true,
+      "valid_until": "2027-01-01"
+    },
+    {
+      "id": "O8",
+      "spec": "A2",
+      "platform": "平台 B",
+      "seller": "云端数码",
+      "title": "甲款运动版 蓝牙耳机",
+      "price": 64900,
+      "ship": 0,
+      "member_discount": 0,
+      "stock": true,
+      "valid_until": "2027-01-01"
+    }
+  ],
+  "reviews": [
+    {
+      "id": "R1",
+      "spec": "A",
+      "scene": "户外通话",
+      "excerpt": "户外有风时，通话录音中人声仍清晰可辨，偶有风声。",
+      "kind": "专业实测",
+      "origin": "R1",
+      "source": "听感笔记",
+      "author": "模拟作者 1",
+      "date": "2026-12-12",
+      "commercial": false
+    },
+    {
+      "id": "R2",
+      "spec": "A",
+      "scene": "户外通话",
+      "excerpt": "转述 R1 的风噪录音，户外人声可辨。",
+      "kind": "转载",
+      "origin": "R1",
+      "source": "体验社区",
+      "author": "模拟作者 2",
+      "date": "2026-12-12",
+      "commercial": false
+    },
+    {
+      "id": "R3",
+      "spec": "A",
+      "scene": "佩戴",
+      "excerpt": "戴粗框眼镜两小时后太阳穴受压，有些夹头。",
+      "kind": "使用反馈",
+      "origin": "R3",
+      "source": "听感笔记",
+      "author": "模拟作者 3",
+      "date": "2026-12-12",
+      "commercial": false
+    },
+    {
+      "id": "R4",
+      "spec": "A",
+      "scene": "佩戴",
+      "excerpt": "细框眼镜连续戴两小时，没觉得夹头。",
+      "kind": "使用反馈",
+      "origin": "R4",
+      "source": "体验社区",
+      "author": "模拟作者 4",
+      "date": "2026-12-12",
+      "commercial": false
+    },
+    {
+      "id": "R5",
+      "spec": "A2",
+      "scene": "户外通话",
+      "excerpt": "运动版入耳耳塞，骑行时的通话录音有明显风声。",
+      "kind": "使用反馈",
+      "origin": "R5",
+      "source": "听感笔记",
+      "author": "模拟作者 5",
+      "date": "2026-12-12",
+      "commercial": false
+    },
+    {
+      "id": "R6",
+      "spec": "B",
+      "scene": "室内通话",
+      "excerpt": "安静室内录音，麦克风收音清楚。",
+      "kind": "专业实测",
+      "origin": "R6",
+      "source": "体验社区",
+      "author": "模拟作者 6",
+      "date": "2026-12-12",
+      "commercial": false
+    },
+    {
+      "id": "R7",
+      "spec": "B",
+      "scene": "主动降噪",
+      "excerpt": "地铁低频噪声有所减弱，此项仅测试佩戴者听感。",
+      "kind": "专业实测",
+      "origin": "R7",
+      "source": "听感笔记",
+      "author": "模拟作者 7",
+      "date": "2026-12-12",
+      "commercial": false
+    },
+    {
+      "id": "R8",
+      "spec": "B",
+      "scene": "佩戴",
+      "excerpt": "我戴眼镜看完一部电影，没有明显压迫。",
+      "kind": "使用反馈",
+      "origin": "R8",
+      "source": "体验社区",
+      "author": "模拟作者 8",
+      "date": "2026-12-12",
+      "commercial": false
+    },
+    {
+      "id": "R9",
+      "spec": "B",
+      "scene": "佩戴",
+      "excerpt": "佩戴轻盈，运动时容易滑动。",
+      "kind": "使用反馈",
+      "origin": "R9",
+      "source": "听感笔记",
+      "author": "模拟作者 9",
+      "date": "2026-12-12",
+      "commercial": false
+    },
+    {
+      "id": "R10",
+      "spec": "C",
+      "scene": "户外通话",
+      "excerpt": "有风时通话人声突出。",
+      "kind": "专业实测",
+      "origin": "R10",
+      "source": "体验社区",
+      "author": "模拟作者 10",
+      "date": "2026-12-12",
+      "commercial": false
+    },
+    {
+      "id": "R11",
+      "spec": "C",
+      "scene": "佩戴",
+      "excerpt": "耳塞入耳较深，隔音好。",
+      "kind": "使用反馈",
+      "origin": "R11",
+      "source": "听感笔记",
+      "author": "模拟作者 11",
+      "date": "2026-12-12",
+      "commercial": false
+    },
+    {
+      "id": "R12",
+      "spec": "C",
+      "scene": "主动降噪",
+      "excerpt": "体验样机的降噪表现出色，品牌提供样机并付费。",
+      "kind": "推广",
+      "origin": "R12",
+      "source": "体验社区",
+      "author": "模拟作者 12",
+      "date": "2026-12-12",
+      "commercial": true
+    },
+    {
+      "id": "R13",
+      "spec": "B",
+      "scene": "户外通话",
+      "excerpt": "有风的路口进行了麦克风通话对比，远端仍能清晰听见人声。",
+      "kind": "专业实测",
+      "origin": "R13",
+      "source": "听感笔记",
+      "author": "模拟作者 13",
+      "date": "2026-12-12",
+      "commercial": false
+    }
+  ]
+}

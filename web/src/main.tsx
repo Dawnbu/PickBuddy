@@ -1,0 +1,1032 @@
+import { useEffect, useRef, useState } from "react";
+import { createRoot } from "react-dom/client";
+import {
+  ArrowUp,
+  PanelLeftClose,
+  PanelLeftOpen,
+  Ellipsis,
+  Search,
+  Plus,
+  Square,
+  ArrowUpRight,
+  Heart,
+  Headphones,
+  Mic,
+  Scale,
+  Glasses,
+  FlaskConical,
+  LoaderCircle,
+} from "lucide-react";
+import Inbox from "./inbox";
+import { PersonalProvider, Library, Saved } from "./personal";
+import Result, { active } from "./result";
+import {
+  Access,
+  Avatar,
+  Privacy,
+  Profile,
+  Modal,
+  request,
+  RequestError,
+  identify,
+  identity,
+  type User,
+} from "./account";
+import type { Run, Needs } from "./types";
+import "./style.css";
+
+const examples = [
+  {
+    icon: Mic,
+    title: "地铁通勤",
+    text: "预算 800 元，地铁通勤想换副耳机。户外开会对方听不清我，戴眼镜，不能接受入耳式，也不开会员。",
+  },
+  {
+    icon: Scale,
+    title: "两款对比",
+    text: "甲款标准版和乙款标准版，不开会员差多少钱？平时户外打电话多，值得加钱吗？",
+  },
+  {
+    icon: Glasses,
+    title: "久戴体验",
+    text: "我戴粗框眼镜，甲款标准版连续戴两个小时会夹头吗？有没有不同的使用反馈？",
+  },
+];
+export function Brand() {
+  return (
+    <div className="brand">
+      <svg width="34" height="34" viewBox="0 0 36 36" fill="none" aria-hidden>
+        <path
+          d="M11 13V10a7 7 0 0 1 14 0v3"
+          stroke="currentColor"
+          strokeWidth="2.8"
+        />
+        <path
+          d="M5 12Q5 10 8 10H28Q31 10 31 12L33 29Q33 33 29 33H7Q3 33 3 29Z"
+          fill="currentColor"
+        />
+        <path
+          d="M12 21L16 25L24 17"
+          stroke="white"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          strokeWidth="3"
+        />
+      </svg>
+      PickBuddy
+    </div>
+  );
+}
+function Home() {
+  return (
+    <>
+      <div className="hero">
+        <div className="sound">
+          {Array.from({ length: 35 }, (_, i) => (
+            <i
+              key={i}
+              style={{
+                height:
+                  8 +
+                  Math.abs(Math.cos(i * 1.72)) *
+                    46 *
+                    (1 - Math.abs(i - 17) / 22),
+              }}
+            />
+          ))}
+        </div>
+        <div className="mark">
+          <Headphones size={38} strokeWidth={2.2} />
+        </div>
+      </div>
+      <h1>
+        想选一副<span>什么样的耳机？</span>
+      </h1>
+      <p className="intro">
+        告诉我你的场景和预算，我来查商品、看口碑，帮你比较。
+      </p>
+    </>
+  );
+}
+type Item = {
+  id: string;
+  version: number;
+  title_version: number;
+  title: string;
+  last_message_at: string;
+  status: string;
+};
+type Message = {
+  id: string;
+  ordinal: number;
+  kind: string;
+  version: number;
+  body: string;
+  view: Run | null;
+};
+type Action = {
+  kind: string;
+  text?: string;
+  changes?: Partial<Needs>;
+  reply_to?: string;
+};
+type Submit = Action & { request_id: string; version: number };
+type List = { items: Item[]; cursor: string | null };
+const legacy = !!sessionStorage.getItem("buddy");
+sessionStorage.removeItem("buddy");
+const channel = new BroadcastChannel("pb-auth");
+const pathSession = () =>
+  location.pathname.match(/^\/chat\/([a-f0-9]{32})$/)?.[1] || "";
+const narrow = () => window.innerWidth < 900;
+function Sidebar({
+  current,
+  goto,
+  refresh,
+  changed,
+  close,
+  fail,
+}: {
+  current: string;
+  goto: (id: string) => void;
+  refresh: number;
+  changed: (id?: string) => void;
+  close: () => void;
+  fail: (msg: string) => void;
+}) {
+  const [list, set] = useState<List>({ items: [], cursor: null });
+  const [q, search] = useState(""),
+    [selected, select] = useState<Item>(),
+    [remove, deleting] = useState(false);
+  const [error, warn] = useState(""),
+    [more, loading] = useState(false);
+  const generation = useRef(0);
+  async function load(cursor = "") {
+    const gen = ++generation.current;
+    loading(true);
+    try {
+      const res = await request<List>(
+        "/sessions?" + new URLSearchParams({ q, cursor }),
+      );
+      if (generation.current === gen)
+        set((old) =>
+          cursor ? { ...res, items: old.items.concat(res.items) } : res,
+        );
+    } catch (e) {
+      fail((e as Error).message);
+    } finally {
+      if (gen === generation.current) loading(false);
+    }
+  }
+  useEffect(() => {
+    const t = setTimeout(() => void load(), q ? 200 : 0);
+    return () => {
+      clearTimeout(t);
+      generation.current++;
+    };
+  }, [refresh, q]);
+  return (
+    <>
+      <div className="shade" onClick={close} />
+      <aside className="history">
+        <div className="row">
+          <b>选购记录</b>
+          <button aria-label="收起会话" onClick={close}>
+            <PanelLeftClose size={18} />
+          </button>
+        </div>
+        <button className="start" onClick={() => goto("")}>
+          <Plus size={17} />
+          新建会话
+        </button>
+        <label className="find">
+          <Search size={16} />
+          <input
+            value={q}
+            maxLength={100}
+            onChange={(e) => search(e.target.value)}
+            placeholder="搜索标题和消息"
+            aria-label="搜索会话"
+          />
+        </label>
+        <div className="history-list">
+          {list.items.map((x) => (
+            <div
+              key={x.id}
+              className={"recent " + (current === x.id ? "selected" : "")}
+            >
+              <button onClick={() => goto(x.id)}>
+                <span>{x.title}</span>
+                <small>
+                  {new Date(x.last_message_at).toLocaleDateString("zh-CN")} ·{" "}
+                  {(
+                    {
+                      Completed: "已完成",
+                      Failed: "未完成",
+                      Cancelled: "已停止",
+                      WaitingUser: "待补充",
+                    } as Record<string, string>
+                  )[x.status] || "研究中"}
+                </small>
+              </button>
+              <button
+                aria-label={"管理 " + x.title}
+                onClick={() => {
+                  warn("");
+                  deleting(false);
+                  select(x);
+                }}
+              >
+                <Ellipsis size={16} />
+              </button>
+            </div>
+          ))}
+          {!list.items.length && !more && (
+            <small>
+              {q ? "没找到匹配的会话" : "发送消息后，会话会保存在这里"}
+            </small>
+          )}
+          {q && (
+            <button className="minor" onClick={() => search("")}>
+              清空筛选
+            </button>
+          )}
+          {list.cursor && (
+            <button disabled={more} onClick={() => load(list.cursor!)}>
+              加载更多
+            </button>
+          )}
+        </div>
+      </aside>
+      {selected && (
+        <Modal
+          title={remove ? "永久删除会话？" : "管理会话"}
+          close={() => select(undefined)}
+        >
+          <form
+            onSubmit={async (e) => {
+              e.preventDefault();
+              try {
+                if (remove) {
+                  await request(
+                    "/sessions/" + selected.id,
+                    { version: selected.version, confirm: true },
+                    "DELETE",
+                  );
+                  changed(selected.id);
+                  channel.postMessage({ deleted: selected.id });
+                } else {
+                  await request(
+                    "/sessions/" + selected.id,
+                    {
+                      title: new FormData(e.currentTarget).get("title"),
+                      title_version: selected.title_version,
+                    },
+                    "PATCH",
+                  );
+                  changed();
+                }
+                select(undefined);
+              } catch (e) {
+                warn((e as Error).message);
+                void load();
+              }
+            }}
+          >
+            {remove ? (
+              <p>
+                将停止「{selected.title}
+                」中的研究，清除问答、方案、决定历史、评价、纠错和执行记录。独立收藏、已购和私人笔记会保留。此操作不可恢复。
+              </p>
+            ) : (
+              <label>
+                会话标题
+                <input
+                  name="title"
+                  maxLength={40}
+                  required
+                  defaultValue={selected.title}
+                />
+              </label>
+            )}
+            {error && <p role="alert">{error}</p>}
+            <div className="row">
+              <button
+                type="button"
+                className="danger"
+                onClick={() => (remove ? select(undefined) : deleting(true))}
+              >
+                {remove ? "取消" : "删除会话"}
+              </button>
+              <button className="major">
+                {remove ? "确认永久删除" : "保存标题"}
+              </button>
+            </div>
+          </form>
+        </Modal>
+      )}
+    </>
+  );
+}
+function App() {
+  const [user, setUser] = useState<User>(),
+    [ready, init] = useState(false);
+  const [sid, select] = useState(pathSession),
+    [profile, showProfile] = useState(location.pathname === "/profile"),
+    [saved, showSaved] = useState(location.pathname === "/saved");
+  const [side, sidebar] = useState(!narrow()),
+    [login, access] = useState(false),
+    [privacy, consent] = useState(false);
+  const [notice, warn] = useState(
+    legacy ? "旧匿名记录仅由后台保留，登录后将创建新的个人历史。" : "",
+  );
+  const [refresh, tick] = useState(0),
+    [drafts, setDrafts] = useState<Record<string, string>>({});
+  const [busy, block] = useState(false);
+  const last = useRef(pathSession()),
+    pending = useRef(new Map<string, { body: Submit; created?: string }>());
+  function goto(id: string, personal = false, favorites = false) {
+    if (busy) return;
+    if (!personal && !favorites) last.current = id;
+    history.pushState(
+      null,
+      "",
+      favorites ? "/saved" : personal ? "/profile" : id ? "/chat/" + id : "/",
+    );
+    if (!id && !personal && !favorites && !profile && !saved) {
+      setDrafts((x) => ({ ...x, "": "" }));
+      pending.current.delete("");
+    }
+    select(id);
+    showProfile(personal);
+    showSaved(favorites);
+    warn("");
+    if (narrow()) sidebar(false);
+    window.scrollTo(0, 0);
+  }
+  function clear() {
+    identify("");
+    setUser(undefined);
+    setDrafts({});
+    pending.current.clear();
+    last.current = "";
+    history.replaceState(null, "", "/");
+    select("");
+    showProfile(false);
+    showSaved(false);
+    consent(false);
+    access(false);
+    block(false);
+    warn("");
+  }
+  function exit() {
+    clear();
+    channel.postMessage({ auth: true });
+  }
+  function enter(u: User) {
+    identify(u.id);
+    setUser(u);
+    access(false);
+    warn("");
+    channel.postMessage({ auth: true });
+  }
+  function changed(id?: string) {
+    if (id) {
+      setDrafts((x) => ({ ...x, [id]: "" }));
+      pending.current.delete(id);
+      if (last.current === id) last.current = "";
+      if (sid === id) goto("");
+    }
+    tick((x) => x + 1);
+  }
+  useEffect(() => {
+    async function check() {
+      try {
+        const u = await request<User>("/api/me");
+        if (identity && u.id !== identity) clear();
+        identify(u.id);
+        setUser(u);
+        tick((x) => x + 1);
+      } catch (e) {
+        if (e instanceof RequestError && e.status === 401) {
+          if (!identity && location.pathname !== "/") access(true);
+        } else warn("账号状态未能同步，请刷新重试。");
+      } finally {
+        init(true);
+      }
+    }
+    function pop() {
+      select(pathSession());
+      showProfile(location.pathname === "/profile");
+      showSaved(location.pathname === "/saved");
+      if (narrow()) sidebar(false);
+    }
+    function expired() {
+      clear();
+      warn("登录已失效，请重新登录");
+    }
+    function sync() {
+      if (!document.hidden && !document.querySelector("dialog[open]"))
+        void check();
+    }
+    window.addEventListener("popstate", pop);
+    window.addEventListener("expired", expired);
+    window.addEventListener("pageshow", sync);
+    window.addEventListener("focus", sync);
+    document.addEventListener("visibilitychange", sync);
+    void check();
+    return () => {
+      window.removeEventListener("popstate", pop);
+      window.removeEventListener("expired", expired);
+      window.removeEventListener("pageshow", sync);
+      window.removeEventListener("focus", sync);
+      document.removeEventListener("visibilitychange", sync);
+    };
+  }, []);
+  useEffect(() => {
+    channel.onmessage = (e) => {
+      if (e.data.auth) location.reload();
+      else if (e.data.deleted) changed(e.data.deleted);
+    };
+  }, [sid, busy]);
+  const visible = user && !saved && !profile && side;
+  return (
+    <div className={"workspace " + (visible ? "split" : "")}>
+      <header>
+        <div className="headright">
+          {user && !profile && !saved && !side && (
+            <button aria-label="展开会话" onClick={() => sidebar(true)}>
+              <PanelLeftOpen size={20} />
+            </button>
+          )}
+          <Brand />
+        </div>
+        <div className="headright">
+          <span className="badge">
+            <FlaskConical size={14} />
+            模拟数据
+          </span>
+          {(!visible || narrow()) && (
+            <button
+              className="new"
+              disabled={busy}
+              onClick={() => goto(profile || saved ? last.current : "")}
+            >
+              <Plus size={16} />
+              {profile || saved ? "AI 选购" : "新建会话"}
+            </button>
+          )}
+          {user && (
+            <button
+              className="personal"
+              aria-label="我的关注"
+              aria-pressed={saved}
+              disabled={busy}
+              onClick={() => goto(saved ? last.current : sid, false, !saved)}
+            >
+              <Heart size={18} />
+              <span>我的关注</span>
+            </button>
+          )}
+          {user ? (
+            <button
+              aria-label="个人中心"
+              title={user.unread ? "有未读反馈通知" : "个人中心"}
+              className="personal"
+              disabled={busy}
+              onClick={() => goto(profile ? last.current : sid, !profile)}
+            >
+              <Avatar user={user} />
+              <span>个人中心</span>
+              {user.unread && <i className="unread" aria-label="有未读通知" />}
+            </button>
+          ) : (
+            <button
+              className="minor"
+              disabled={!ready}
+              onClick={() => access(true)}
+            >
+              登录
+            </button>
+          )}
+        </div>
+      </header>
+      {visible && (
+        <Sidebar
+          current={sid}
+          goto={goto}
+          refresh={refresh}
+          changed={changed}
+          close={() => sidebar(false)}
+          fail={warn}
+        />
+      )}
+      <div className="stage">
+        {notice && (
+          <div role="status" className="notice">
+            {notice}
+          </div>
+        )}
+        <PersonalProvider
+          key={
+            (user?.id || "guest") +
+            (saved ? "saved" : profile ? "profile" : sid)
+          }
+          enabled={!!user && (profile || saved || !!sid)}
+          sid={profile || saved ? undefined : sid}
+          go={(id) => goto(id || last.current)}
+        >
+          {!ready ? null : saved && user ? (
+            <Saved />
+          ) : profile && user ? (
+            <Profile
+              user={user}
+              update={setUser}
+              exit={exit}
+              back={() => goto(last.current)}
+            >
+              <Library />
+              <Inbox
+                onUnread={(unread) =>
+                  setUser((u) => (u ? { ...u, unread } : u))
+                }
+              />
+            </Profile>
+          ) : (
+            <Chat
+              key={(user?.id || "guest") + sid}
+              sid={user ? sid : ""}
+              user={user}
+              busy={busy}
+              block={block}
+              draft={drafts[sid] || ""}
+              setDraft={(text) => setDrafts((x) => ({ ...x, [sid]: text }))}
+              pending={pending.current}
+              authorize={() => {
+                if (!user) access(true);
+                else consent(true);
+              }}
+              refreshList={() => tick((x) => x + 1)}
+              opened={(id) => {
+                last.current = id;
+                history.replaceState(null, "", "/chat/" + id);
+                select(id);
+              }}
+              missing={() => {
+                goto("");
+                warn("会话已删除或不可访问");
+              }}
+            />
+          )}
+        </PersonalProvider>
+      </div>
+      {login && (
+        <Access
+          initial="login"
+          enter={enter}
+          close={() => {
+            access(false);
+            if (sid || profile || saved) goto("");
+          }}
+          reset={exit}
+        />
+      )}
+      {privacy && user && (
+        <Modal title="允许云端模型处理本次需求？" close={() => consent(false)}>
+          <Privacy />
+          <small>授权持续有效，随时可在个人中心撤回。同意后请再次发送。</small>
+          <button
+            className="major"
+            onClick={async () => {
+              try {
+                setUser(
+                  await request(
+                    "/api/me/consent",
+                    { accepted: true, notice_version: user.notice_version },
+                    "PUT",
+                  ),
+                );
+                consent(false);
+              } catch (e) {
+                warn((e as Error).message);
+                consent(false);
+              }
+            }}
+          >
+            同意云端处理
+          </button>
+        </Modal>
+      )}
+    </div>
+  );
+}
+function Chat({
+  sid,
+  user,
+  draft,
+  setDraft,
+  busy: sending,
+  block,
+  authorize,
+  opened,
+  missing,
+  pending,
+  refreshList,
+}: {
+  sid: string;
+  user?: User;
+  draft: string;
+  setDraft: (s: string) => void;
+  busy: boolean;
+  block: (v: boolean) => void;
+  authorize: () => void;
+  opened: (id: string) => void;
+  missing: () => void;
+  pending: Map<string, { body: Submit; created?: string }>;
+  refreshList: () => void;
+}) {
+  const [unsaved, keepEdit] = useState<Partial<Needs>>();
+  const [messages, update] = useState<Message[]>([]),
+    [current, snapshot] = useState<Run>();
+  const [loading, load] = useState(!!sid),
+    [error, warn] = useState(""),
+    [replace, change] = useState(false);
+  const [more, older] = useState(false),
+    [progress, label] = useState("");
+  const input = useRef<HTMLTextAreaElement>(null);
+  const generation = useRef(0),
+    alive = useRef(true);
+  const busy = current && active(current),
+    waiting = current?.status === "WaitingUser";
+  const latest = messages.at(-1);
+  const first = messages.at(0)?.ordinal;
+  const root = "/sessions/" + sid;
+  async function refresh(scroll = false) {
+    if (!sid) return;
+    const gen = ++generation.current;
+    try {
+      const meta = await request(root);
+      if (gen !== generation.current) return;
+      if (!meta.current_run) {
+        missing();
+        return;
+      }
+      const run = await request<Run>("/runs/" + meta.current_run);
+      const data = await request<{ items: Message[]; has_more: boolean }>(
+        root + "/messages",
+      );
+      if (gen !== generation.current) return;
+      const last = data.items.at(-1);
+      if (last && last.version > run.version) {
+        void refresh(scroll);
+        return;
+      }
+      const view = last?.view || run;
+      snapshot(view);
+      label("");
+      load(false);
+      update((old) => {
+        if (!old.length || old.at(-1)!.ordinal + 1 < data.items[0]?.ordinal)
+          return data.items;
+        return [
+          ...old.filter((x) => x.ordinal < data.items[0]?.ordinal),
+          ...data.items,
+        ];
+      });
+      if (!first) older(data.has_more);
+      if (scroll)
+        requestAnimationFrame(() =>
+          window.scrollTo(0, document.body.scrollHeight),
+        );
+      refreshList();
+    } catch (e) {
+      if (gen !== generation.current) return;
+      if (e instanceof RequestError && e.status === 404) missing();
+      else {
+        warn("未能同步会话，请检查连接后重试。");
+        load(false);
+      }
+    }
+  }
+  useEffect(() => {
+    alive.current = true;
+    void refresh(true);
+    const focus = () => {
+      if (!document.hidden) void refresh();
+    };
+    window.addEventListener("focus", focus);
+    window.addEventListener("online", focus);
+    document.addEventListener("visibilitychange", focus);
+    return () => {
+      generation.current++;
+      alive.current = false;
+      window.removeEventListener("focus", focus);
+      window.removeEventListener("online", focus);
+      document.removeEventListener("visibilitychange", focus);
+    };
+  }, []);
+  useEffect(() => {
+    if (!current || !busy) return;
+    let seq = current.seq,
+      timer: number;
+    const stream = new EventSource(
+      "/runs/" + current.run_id + "/events?after=" + seq,
+    );
+    stream.onmessage = (e) => {
+      const event = JSON.parse(e.data);
+      if (event.seq <= seq) return;
+      seq = event.seq;
+      label(event.label);
+      if (event.refresh)
+        void refresh(
+          ["Completed", "Failed", "Cancelled", "WaitingUser"].includes(
+            event.status,
+          ),
+        );
+    };
+    stream.onerror = () => {
+      label("正在恢复连接…");
+      clearTimeout(timer);
+      timer = window.setTimeout(() => void refresh(), 1000);
+    };
+    return () => {
+      stream.close();
+      clearTimeout(timer);
+    };
+  }, [busy, current?.run_id, current?.version]);
+  useEffect(() => {
+    const el = input.current;
+    if (el) {
+      el.style.height = "auto";
+      el.style.height = Math.min(el.scrollHeight, 155) + "px";
+    }
+  }, [draft]);
+  async function send(action?: Action) {
+    if (sending || loading || (!action && !draft.trim())) return;
+    if (!user?.consent) {
+      if (action?.changes) keepEdit(action.changes);
+      authorize();
+      return;
+    }
+    if (sid && !current) return;
+    block(true);
+    warn("");
+    const reply = waiting && !replace;
+    const content = action || {
+      text: draft.trim(),
+      kind: reply ? "reply" : busy || waiting ? "replace" : "message",
+      ...(reply ? { reply_to: current!.run_id } : {}),
+    };
+    const body = {
+      ...content,
+      version: current?.version || 0,
+      request_id: crypto.randomUUID(),
+    };
+    let attempt = pending.get(sid);
+    if (
+      !attempt ||
+      JSON.stringify({ ...attempt.body, request_id: "" }) !==
+        JSON.stringify({ ...body, request_id: "" })
+    ) {
+      attempt = { body };
+      pending.set(sid, attempt);
+    }
+    try {
+      if (!sid && !attempt.created)
+        attempt.created = (
+          await request("/sessions", { create_key: attempt.body.request_id })
+        ).session_id;
+      const id = sid || attempt.created!;
+      await request("/sessions/" + id + "/messages", attempt.body);
+      if (!alive.current) return;
+      pending.delete(sid);
+      if (!action) setDraft("");
+      keepEdit(undefined);
+      change(false);
+      if (sid) await refresh(true);
+      else opened(id);
+    } catch (e) {
+      if (!alive.current) return;
+      if (action?.changes) keepEdit(action.changes);
+      if (e instanceof RequestError) {
+        pending.delete(sid);
+        if (e.status === 409) await refresh(true);
+        if (e.status === 403) authorize();
+      }
+      warn((e as Error).message);
+    } finally {
+      block(false);
+    }
+  }
+  async function stop() {
+    if (!current || sending) return;
+    block(true);
+    try {
+      await request("/runs/" + current.run_id + "/cancel", {
+        version: current.version,
+      });
+    } catch (e) {
+      warn((e as Error).message);
+    } finally {
+      await refresh();
+      block(false);
+    }
+  }
+  async function earlier() {
+    if (!first) return;
+    try {
+      const page = await request(root + "/messages?before=" + first);
+      const height = document.body.scrollHeight;
+      update((old) => [
+        ...page.items,
+        ...old.filter((m) => m.ordinal >= first),
+      ]);
+      older(page.has_more);
+      requestAnimationFrame(() =>
+        window.scrollBy(0, document.body.scrollHeight - height),
+      );
+    } catch (e) {
+      warn((e as Error).message);
+    }
+  }
+  return (
+    <main className={sid ? "chat" : "landing"}>
+      {loading ? (
+        <p>正在恢复会话…</p>
+      ) : sid ? (
+        <>
+          {more && (
+            <button className="minor" onClick={earlier}>
+              加载更早消息
+            </button>
+          )}
+          {messages.map((m) =>
+            m.view ? (
+              <Result
+                key={m.id}
+                run={m.view}
+                mid={m.id}
+                edit={
+                  latest === m && !sending
+                    ? (changes) => send({ kind: "edit_needs", changes })
+                    : undefined
+                }
+              />
+            ) : (
+              <div className="user" key={m.id}>
+                {m.body}
+              </div>
+            ),
+          )}
+          {busy && (
+            <Result
+              run={current!}
+              edit={
+                sending
+                  ? undefined
+                  : (changes) => send({ kind: "edit_needs", changes })
+              }
+            />
+          )}
+          {unsaved && (
+            <div className="row">
+              <small>有未保存的条件更改，请核对当前需求。</small>
+              <button onClick={() => keepEdit(undefined)}>放弃</button>
+              <button
+                className="minor"
+                onClick={() => send({ kind: "edit_needs", changes: unsaved })}
+              >
+                重新提交更改
+              </button>
+            </div>
+          )}
+        </>
+      ) : (
+        <Home />
+      )}
+      <section className="dock">
+        {(busy || waiting) && (
+          <div className="live">
+            {busy ? (
+              <>
+                <LoaderCircle size={16} />
+                {progress || current!.progress} · 发送将替换本轮
+              </>
+            ) : (
+              <>
+                <button
+                  onClick={() =>
+                    void send({ kind: "skip", reply_to: current!.run_id })
+                  }
+                >
+                  跳过
+                </button>
+                <button onClick={() => change(!replace)}>
+                  {replace ? "返回回答" : "修改需求"}
+                </button>
+              </>
+            )}
+            <button onClick={stop} disabled={sending}>
+              <Square size={12} fill="currentColor" />
+              停止
+            </button>
+          </div>
+        )}
+        {error && (
+          <div role="alert" className="gap">
+            {error}
+            {sid && (
+              <button
+                onClick={() => {
+                  warn("");
+                  void refresh();
+                }}
+              >
+                重新同步
+              </button>
+            )}
+          </div>
+        )}
+        <div className="composer">
+          <textarea
+            aria-label="选购需求"
+            ref={input}
+            value={draft}
+            disabled={sending || loading}
+            maxLength={1500}
+            rows={1}
+            onChange={(e) => {
+              setDraft(e.target.value);
+            }}
+            onKeyDown={(e) => {
+              if (
+                e.key === "Enter" &&
+                !e.shiftKey &&
+                !e.nativeEvent.isComposing
+              ) {
+                e.preventDefault();
+                void send();
+              }
+            }}
+            placeholder={
+              waiting
+                ? replace
+                  ? "输入新条件，发送后替换本轮…"
+                  : "回答上面的问题…"
+                : current
+                  ? busy
+                    ? "补充新条件，可替换本次研究…"
+                    : "继续提问，或修改预算和偏好…"
+                  : "比如，通勤时经常打电话，预算 800 元以内…"
+            }
+          />
+          <div className="controls">
+            <span>
+              <Headphones size={16} />
+              耳机选购
+            </span>
+            <button
+              className="send"
+              aria-label="发送"
+              disabled={sending || !draft.trim() || loading}
+              onClick={() => void send()}
+            >
+              <ArrowUp size={23} />
+            </button>
+          </div>
+        </div>
+        {current && (
+          <small className="privacy">
+            商品与口碑均为模拟数据 · 需求由云端模型处理
+          </small>
+        )}
+      </section>
+      {!sid && !loading && (
+        <>
+          <div className="samples">
+            {examples.map((x) => (
+              <button
+                key={x.title}
+                onClick={() => {
+                  setDraft(x.text);
+                  input.current?.focus();
+                }}
+              >
+                <x.icon size={19} />
+                {x.title}
+                <ArrowUpRight size={15} />
+              </button>
+            ))}
+          </div>
+          <small className="privacy">
+            需求将发送至云端模型，请勿输入隐私信息。商品与口碑仅供演示。
+          </small>
+        </>
+      )}
+    </main>
+  );
+}
+const root = createRoot(document.getElementById("root")!);
+if (location.pathname.startsWith("/admin")) {
+  document.title = "PickBuddy · 运行管理";
+  import("./admin").then(({ default: Admin }) => root.render(<Admin />));
+} else root.render(<App />);
