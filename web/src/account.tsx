@@ -212,10 +212,10 @@ export function Access({
             <input
               name="password"
               type="password"
-              minLength={15}
+              minLength={6}
               maxLength={128}
               required
-              placeholder="至少 15 个字符，可使用短句"
+              placeholder="至少 6 个字符"
               autoComplete={
                 mode === "register" ? "new-password" : "current-password"
               }
@@ -228,11 +228,11 @@ export function Access({
             <input
               type="password"
               name="new_password"
-              minLength={15}
+              minLength={6}
               maxLength={128}
               required
               autoComplete="new-password"
-              placeholder="15–128 个字符"
+              placeholder="6–128 个字符"
             />
           </label>
         )}

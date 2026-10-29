@@ -43,6 +43,8 @@ type EventRow = {
   attempt?: number;
   duration_ms?: number;
   count?: number;
+  depth?: string;
+  hits?: number;
   tokens?: number;
   input_tokens?: number;
   output_tokens?: number;
@@ -53,6 +55,8 @@ type EventRow = {
 type Batch = { items: EventRow[]; has_more: boolean; next_after: number };
 const names: Record<string, string> = {
   accepted: "接收需求",
+  memory_start: "检查记忆",
+  memory_result: "记忆召回完成",
   start: "启动任务",
   model_start: "模型请求",
   decision: "模型决策",
@@ -217,6 +221,8 @@ function Details({
     ["工具", e.tool],
     ["调用编号", e.call],
     ["返回条数", e.count],
+    ["读取层级", e.depth],
+    ["匹配记忆", e.hits],
     ["输入 Token", e.input_tokens],
     ["输出 Token", e.output_tokens],
     ["总 Token", e.tokens],

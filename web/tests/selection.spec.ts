@@ -5,7 +5,12 @@ test("example composer and responsive layout", async ({ page }) => {
   await page.goto("/");
   for (const width of [1280, 390]) {
     await page.setViewportSize({ width, height: 820 });
-    await page.getByRole("button", { name: "地铁通勤" }).click();
+    await expect(
+      page.getByRole("heading", { name: "今天想买点什么？" }),
+    ).toBeVisible();
+    await expect(page.locator(".landing")).not.toContainText("耳机");
+    await expect(page.getByText("智能选购", { exact: true })).toBeVisible();
+    await page.getByRole("button", { name: "按预算选" }).click();
     await expect(page.getByRole("textbox")).toHaveValue(/800/);
     expect(
       await page.evaluate(
@@ -22,12 +27,12 @@ async function register(page: Page) {
   await page.getByRole("button", { name: "登录", exact: true }).click();
   await page.getByRole("button", { name: "注册账号" }).click();
   const dialog = page.getByRole("dialog");
-  const data = { username: "pb" + Date.now(), password: "demo-password-56789" };
+  const data = { username: "pb" + Date.now(), password: "654321" };
   await dialog.getByLabel("用户名").fill(data.username);
   await dialog.getByLabel("密码").fill(data.password);
   await dialog.getByText("注册账号", { exact: true }).last().click();
   await page.getByText("已保存", { exact: true }).click();
-  await page.getByText("地铁通勤").click();
+  await page.getByText("按预算选").click();
   await page.getByLabel("发送").click();
   await page.getByText("同意云端处理", { exact: true }).click();
   await expect(dialog).toHaveCount(0);
@@ -100,7 +105,7 @@ test("account history, cross-device edits, privacy and deletion", async ({
   await page.getByText("删除会话", { exact: true }).click();
   await page.getByText("确认永久删除").click();
   await expect(page.locator(".user")).toHaveCount(0);
-  await page.getByText("个人中心").click();
+  await page.getByRole("button", { name: "个人中心", exact: true }).click();
   await page.getByLabel("昵称").fill("新昵称");
   await page.getByText("保存资料").click();
   await expect(page.getByText("设置已保存")).toBeVisible();
@@ -334,4 +339,104 @@ test("operations review, delivery and appeal across separate accounts", async ({
   await expect(owner.getByRole("cell", { name: /用户申诉/ })).toBeVisible();
   await owner.close();
   await reviewer.close();
+});
+
+test("category memory, session override and deletion", async ({ page }) => {
+  test.skip(!process.env.PB_TEST_PASSWORD);
+  await register(page);
+  await page.getByRole("button", { name: "启用记忆" }).click();
+  await expect(page.getByText("记住我的选购偏好")).toHaveCount(0);
+  await page.goto("/profile");
+  await page.getByText("添加记忆").click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByLabel("记忆内容").fill("排除入耳式");
+  await dialog.getByLabel("类型").selectOption("hard");
+  await dialog.getByText("保存记忆").click();
+  await expect(page.locator(".memory-item")).toContainText("排除入耳式");
+  await page.goto("/");
+  await page.getByLabel("选购需求").fill("给我自己选耳机，预算800");
+  await page.getByLabel("发送").click();
+  await expect(page.locator(".answer")).toContainText("核对甲款");
+  await expect(page.locator(".memory-applied")).toContainText("排除入耳式");
+  await page.getByText("本次忽略", { exact: true }).click();
+  await expect(page.locator(".memory-applied").last()).toContainText("已忽略");
+  await expect(page.locator(".answer")).toHaveCount(2);
+  await page.goto("/profile");
+  await page.setViewportSize({ width: 390, height: 820 });
+  await page.locator(".memory-item").click();
+  page.once("dialog", (d) => d.accept());
+  await dialog.getByText("删除记忆").click();
+  await expect(page.locator(".memory-item")).toHaveCount(0);
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth <= window.innerWidth,
+    ),
+  ).toBe(true);
+});
+
+test("community preview keeps drafts local and preserves shopping input", async ({
+  page,
+}) => {
+  await page.goto("/");
+  const nav = page.getByRole("navigation", { name: "主导航" });
+  await page.getByLabel("选购需求").fill("通勤预算 800");
+  await nav.getByText("社区").click();
+  await expect(page.locator(".post-row")).toHaveCount(3);
+  await expect(page.locator(".history")).toHaveCount(0);
+  await page.getByRole("button", { name: "购物攻略", exact: true }).click();
+  await expect(page.locator(".post-row")).toHaveCount(1);
+  await page.getByLabel("搜索社区").fill("不存在");
+  await page.getByText("清空筛选").click();
+  await page.locator(".post-title").first().click();
+  await page.reload();
+  await expect(page.getByText("按我的需求分析")).toBeVisible();
+  await page.getByText("按我的需求分析").click();
+  await expect(page.getByLabel("选购需求")).toHaveValue(/通勤耳机试了三副/);
+  await page.getByLabel("选购需求").fill("原来的草稿");
+  await nav.getByText("社区").click();
+  await page.getByText("写分享").click();
+  await page.getByLabel("标题").fill("耳机体验");
+  await page.getByLabel("正文").fill("实测分享");
+  await page.getByText("预览分享").click();
+  await expect(page.getByText("发布 · 规划中")).toBeDisabled();
+  await page.getByRole("button", { name: "关闭", exact: true }).click();
+  for (const width of [1280, 390, 320]) {
+    await page.setViewportSize({ width, height: 820 });
+    expect(
+      await page.evaluate(
+        () => document.documentElement.scrollWidth <= innerWidth,
+      ),
+    ).toBe(true);
+  }
+  await nav.getByText("AI 选购").click();
+  await expect(page.getByLabel("选购需求")).toHaveValue("原来的草稿");
+  await page.getByRole("button", { name: /深度研究/ }).click();
+  await expect(page.getByRole("dialog")).toContainText("标准选购流程");
+});
+
+test("planned features stay separate from real favorites and private decisions", async ({
+  page,
+}) => {
+  test.skip(!process.env.PB_TEST_PASSWORD);
+  await register(page);
+  await page.getByLabel("发送").click();
+  await expect(page.locator(".answer")).toContainText("核对甲款");
+  await page.getByRole("button", { name: "分享决策" }).click();
+  await expect(page.getByLabel("正文")).toHaveValue("");
+  await page.getByRole("button", { name: "关闭", exact: true }).click();
+  const nav = page.getByRole("navigation", { name: "主导航" });
+  const sid = page.url();
+  await page.getByLabel("选购需求").fill("保留这一句");
+  await nav.getByText("社区").click();
+  await page.locator(".keep-post").first().click();
+  await nav.getByText("我的关注").click();
+  await page.getByRole("button", { name: "社区收藏" }).click();
+  await expect(page.locator(".post-row")).toHaveCount(1);
+  await page.getByRole("button", { name: "追踪与提醒" }).click();
+  await expect(page.locator(".tracking")).toContainText("当前不会启动追踪");
+  await nav.getByText("个人中心").click();
+  await expect(page.getByText("我的分享")).toBeVisible();
+  await nav.getByText("AI 选购").click();
+  await expect(page).toHaveURL(sid);
+  await expect(page.getByLabel("选购需求")).toHaveValue("保留这一句");
 });

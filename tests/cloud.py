@@ -151,10 +151,32 @@ async def decision_preview():
         assert len(actions) == 1 and not tools and not saved
 
 
+async def memory_preview():
+    from buddy import memory, memory_agent
+
+    memory.configure(
+        memory.Settings(request_id="start", version=0, enabled=True), "fixture"
+    )
+    await case("M10", "请记住我一直不接受入耳式耳机")
+    assert await memory_agent.process(model.complete)
+    assert memory.overview("fixture")["groups"]["电子类"][0]["strength"] == "hard"
+    r = await case("M01/M08", "给我自己选一副地铁通勤耳机，预算800元，不开会员。")
+    recall = next(e for e in db.events(r["id"]) if e["kind"] == "memory_result")
+    print({k: recall[k] for k in ("hits", "depth", "duration_ms", "tokens")})
+    assert r["state"] == "Completed" and r["needs"]["no_in_ear"] and recall["hits"] == 1
+    assert r["batches"] and not recall["tokens"]
+
+
 if __name__ == "__main__":
     if os.getenv("LIVE_MODEL") != "1":
         raise SystemExit("仅在显式启用 LIVE_MODEL=1 时运行付费模型验收")
-    if sys.argv[1:] not in ([], ["--decision"]):
-        raise SystemExit("用法为 cloud.py [--decision]")
+    if sys.argv[1:] not in ([], ["--decision"], ["--memory"]):
+        raise SystemExit("用法为 cloud.py [--decision | --memory]")
     with temporary_database():
-        asyncio.run(decision_preview() if sys.argv[1:] else main())
+        asyncio.run(
+            memory_preview()
+            if "--memory" in sys.argv
+            else decision_preview()
+            if sys.argv[1:]
+            else main()
+        )

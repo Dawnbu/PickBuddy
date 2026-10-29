@@ -1,0 +1,76 @@
+.memory-intro {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  background: #f0f8f6;
+  border: 1px solid #d6eae6;
+  border-radius: 16px;
+  text-align: left;
+  padding: 14px 16px;
+  font-size: 14px;
+  margin: 14px auto;
+  max-width: 660px;
+}
+.memory-intro svg,
+.memory-panel h3 svg {
+  flex-shrink: 0;
+  color: #10776b;
+}
+.memory-intro p {
+  margin: 4px 0 8px;
+  font-size: 13px;
+  line-height: 1.6;
+  color: #526663;
+}
+.memory-intro button {
+  margin-right: 14px;
+  font-size: 13px;
+}
+.memory-panel details {
+  margin: 15px 0;
+}
+.memory-panel summary {
+  cursor: pointer;
+  font-weight: 600;
+  font-size: 14px;
+}
+.memory-panel summary svg {
+  float: right;
+}
+.memory-panel .memory-item {
+  display: flex;
+  width: 100%;
+  align-items: flex-start;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  text-align: left;
+  gap: 6px;
+  border-bottom: 1px solid #eee;
+  padding: 12px 0;
+  overflow-wrap: anywhere;
+}
+.memory-panel .memory-item:hover,
+.memory-panel .memory-item:hover small {
+  color: #10776b;
+}
+.memory-panel .modal select {
+  border: 1px solid #ddd;
+  padding: 9px;
+  background: white;
+  border-radius: 8px;
+  width: 100%;
+}
+.memory-panel .modal form {
+  max-height: 70vh;
+  overflow: auto;
+}
+.needs .memory-applied {
+  font-size: 13px;
+  color: #10665d;
+  overflow-wrap: anywhere;
+  line-height: 1.6;
+}
+.memory-applied button {
+  margin-left: 10px;
+  text-decoration: underline;
+}

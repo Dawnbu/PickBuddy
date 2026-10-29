@@ -208,6 +208,12 @@ def set_status(uid, body, session):
                 ),
                 {"id": uid},
             )
+            c.execute(
+                text(
+                    "UPDATE memory_jobs SET status='discarded' WHERE owner_id=:u AND status IN ('running','pending')"
+                ),
+                {"u": uid},
+            )
             cancelled = stop_research(c, uid, "账号已停用")
         audit(
             c,

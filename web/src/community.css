@@ -1,0 +1,437 @@
+/* Keep global navigation visible even on pages without a conversation rail. */
+.workspace header {
+  padding-inline: clamp(16px, 4vw, 76px);
+  gap: clamp(22px, 4vw, 66px);
+}
+.site-nav,
+.community-types,
+.community-head,
+.article-links,
+.byline {
+  display: flex;
+  align-items: center;
+}
+.site-nav,
+.community-types {
+  gap: clamp(24px, 3vw, 46px);
+  height: 100%;
+}
+.site-nav button,
+.community-types button {
+  height: 100%;
+  position: relative;
+  padding: 0 2px;
+  white-space: nowrap;
+  font-weight: 500;
+}
+.site-nav button:hover,
+.site-nav [aria-current],
+.community-types button:hover,
+.post-title:hover,
+.keep-post:hover,
+.keep-post[aria-pressed="true"] {
+  color: var(--accent);
+}
+.site-nav [aria-current],
+.community-types [aria-pressed="true"] {
+  font-weight: 700;
+}
+.site-nav [aria-current]::after,
+.community-types [aria-pressed="true"]::after {
+  content: "";
+  position: absolute;
+  inset: auto 0 -1px;
+  background: var(--accent);
+  height: 3px;
+  border-radius: 5px;
+}
+.workspace .account-tools {
+  margin-left: auto;
+  gap: 15px;
+}
+.account-tools .personal span:nth-child(2) {
+  max-width: 88px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
+}
+.community {
+  width: min(1040px, 90%);
+  padding: 44px 0 110px;
+  color: #181817;
+}
+.community-head {
+  gap: 18px;
+  margin-bottom: 15px;
+}
+.community h1 {
+  text-align: left;
+  letter-spacing: -0.03em;
+  font-size: clamp(32px, 3.7vw, 48px);
+}
+.community-head h1 {
+  margin-right: auto;
+}
+.community-head .find {
+  width: min(300px, 40vw);
+  height: 43px;
+  font-size: 15px;
+  padding: 10px 16px;
+  gap: 10px;
+}
+.community-head .major {
+  border-radius: 11px;
+  padding: 9px 20px;
+  font-size: 15px;
+  background: var(--accent);
+}
+.community-head .major:hover {
+  background: #d84914;
+}
+.community-types {
+  height: 60px;
+  border-bottom: 1px solid var(--line);
+  font-size: 17px;
+}
+.preview-note {
+  font-size: 12px;
+  margin: 15px 0 0;
+}
+.post-row {
+  display: grid;
+  align-items: center;
+  grid-template-columns: minmax(0, 1fr) 33%;
+  gap: 6%;
+  padding: 26px 4px;
+  border-bottom: 1px solid var(--line);
+}
+.byline {
+  gap: 9px;
+  font-size: 14px;
+  color: var(--muted);
+}
+.byline b {
+  font-weight: 600;
+  color: var(--ink);
+}
+.byline span {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  background: #ffebda;
+  color: #754321;
+  font-size: 16px;
+  font-weight: 600;
+}
+.byline [data-portrait="2"] {
+  background: #e4f0d5;
+  color: #40522c;
+}
+.byline [data-portrait="3"] {
+  background: #eae7fa;
+  color: #554685;
+}
+.post-row .post-title {
+  font-size: clamp(18px, 2vw, 25px);
+  font-weight: 700;
+  line-height: 1.45;
+  text-align: left;
+  padding: 0;
+  margin: 10px 0 8px;
+}
+.post-row p {
+  color: #60615e;
+  font-size: 16px;
+  line-height: 1.75;
+  margin: 0 0 9px;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.keep-post {
+  gap: 8px;
+  padding: 3px 0;
+  color: #62635f;
+  font-size: 14px;
+}
+.post-row .post-image {
+  display: block;
+  width: 100%;
+  padding: 0;
+  border-radius: 14px;
+}
+.post-cover {
+  display: block;
+  width: 100%;
+  aspect-ratio: 1.78;
+  position: relative;
+  overflow: hidden;
+  border-radius: 14px;
+}
+.post-cover::before {
+  content: "";
+  position: absolute;
+  top: 50%;
+  left: 0;
+  width: 100%;
+  aspect-ratio: 1/2;
+  background: url("../../docs/design/prototype/community.png") center/100% auto;
+  transform: translateY(-16.666667%);
+  transition:
+    width 0.2s,
+    left 0.2s;
+}
+.post-cover[data-cover="2"]::before {
+  transform: translateY(-50%);
+}
+.post-cover[data-cover="3"]::before {
+  transform: translateY(-83.333333%);
+}
+.post-image:hover .post-cover::before {
+  width: 104%;
+  left: -2%;
+}
+.no-post {
+  padding: 64px 0;
+  text-align: center;
+  color: var(--muted);
+}
+.no-post button {
+  margin: 10px auto;
+}
+.community.reader {
+  width: min(730px, 90%);
+}
+.reader > button {
+  padding: 0;
+  color: var(--muted);
+  font-size: 14px;
+}
+.reader h1 {
+  font-size: clamp(24px, 3vw, 36px);
+  margin: 24px 0 18px;
+}
+.reader .post-cover {
+  margin: 28px 0;
+  aspect-ratio: 2.1;
+}
+.reader p {
+  font-size: 17px;
+  line-height: 1.95;
+}
+.article-links {
+  margin: 22px 0 8px;
+  padding-top: 18px;
+  border-top: 1px solid var(--line);
+  flex-wrap: wrap;
+  gap: 14px;
+  font-size: 14px;
+}
+.article-links button:disabled,
+.share-copy button:disabled {
+  color: #81827e;
+}
+.article-links .major {
+  margin-left: auto;
+}
+.modal:has(.share-form, .share-copy) {
+  width: min(580px, 92vw);
+}
+.share-form textarea {
+  border: 1px solid #dededb;
+  padding: 10px;
+  border-radius: 10px;
+  resize: vertical;
+}
+.share-form textarea:focus {
+  border-color: var(--accent);
+}
+.share-copy p,
+.draft-label {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.tracking p {
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--line);
+  font-size: 15px;
+}
+.tracking small {
+  margin-top: 4px;
+}
+.records .post-row .post-title {
+  padding: 0;
+  color: var(--ink);
+  font-size: 17px;
+}
+.records .post-row p {
+  font-size: 14px;
+}
+.planned {
+  color: #70726e;
+  font-size: 13px;
+  gap: 5px;
+}
+.planned small {
+  background: #f5f5f4;
+  border-radius: 6px;
+  font-size: 11px;
+  padding: 1px 5px;
+}
+.planned:hover {
+  color: var(--accent);
+}
+.controls .planned {
+  margin-right: auto;
+}
+@media (max-width: 1060px) {
+  .workspace .badge,
+  .account-tools .personal span:nth-child(2) {
+    display: none;
+  }
+  .workspace header {
+    gap: 26px;
+  }
+  .site-nav {
+    gap: 22px;
+  }
+}
+@media (max-width: 899px) {
+  .workspace header {
+    height: 102px;
+    align-content: space-between;
+    flex-wrap: wrap;
+    gap: 0;
+    padding: 10px 5% 0;
+  }
+  .workspace .site-nav {
+    order: 3;
+    width: 100%;
+    height: 45px;
+    justify-content: space-between;
+    gap: 10px;
+    font-size: 15px;
+  }
+  .workspace .headright {
+    gap: 10px;
+  }
+  .workspace .brand {
+    font-size: 20px;
+  }
+  .workspace .brand svg {
+    width: 28px;
+  }
+  .landing {
+    min-height: calc(100dvh - 102px);
+  }
+  .community {
+    padding-top: 28px;
+  }
+  .post-row {
+    gap: 4%;
+    padding: 21px 0;
+  }
+  .post-row p {
+    font-size: 14px;
+  }
+  .post-row .post-cover {
+    aspect-ratio: 1.42;
+  }
+  .post-row .post-cover::before,
+  .post-image:hover .post-cover::before {
+    width: 124%;
+    left: -12%;
+  }
+  .byline {
+    gap: 7px;
+    font-size: 12px;
+  }
+}
+@media (max-width: 600px) {
+  .workspace .account-tools {
+    gap: 6px;
+  }
+  .account-tools .minor {
+    padding: 7px;
+  }
+  .workspace .new {
+    font-size: 12px;
+  }
+  .community-head {
+    gap: 12px;
+    flex-wrap: wrap;
+    margin-bottom: 7px;
+  }
+  .community-head .find {
+    order: 3;
+    width: 100%;
+    height: 40px;
+  }
+  .community-head .major {
+    font-size: 14px;
+    padding: 7px 13px;
+  }
+  .community-types {
+    justify-content: space-between;
+    font-size: 15px;
+    gap: 4px;
+    height: 49px;
+  }
+  .preview-note {
+    font-size: 11px;
+  }
+  .post-row {
+    grid-template-columns: minmax(0, 1fr) 29%;
+    align-items: start;
+  }
+  .byline {
+    gap: 5px;
+  }
+  .byline span {
+    width: 24px;
+    height: 24px;
+    font-size: 12px;
+  }
+  .post-row .post-title {
+    font-size: 17px;
+  }
+  .post-row .post-cover {
+    margin-top: 35px;
+    aspect-ratio: 1;
+    border-radius: 10px;
+  }
+  .post-row .post-cover::before,
+  .post-image:hover .post-cover::before {
+    width: 160%;
+    left: -30%;
+  }
+  .reader .post-cover {
+    aspect-ratio: 1.65;
+  }
+  .article-links .major {
+    width: 100%;
+  }
+  .controls .planned {
+    font-size: 12px;
+    padding: 0;
+  }
+  .controls span {
+    font-size: 12px;
+    padding: 5px 8px;
+  }
+}
+@media (max-width: 365px) {
+  .workspace .new span,
+  .controls .planned svg {
+    display: none;
+  }
+  .workspace .site-nav {
+    font-size: 14px;
+  }
+  .byline {
+    font-size: 11px;
+  }
+}

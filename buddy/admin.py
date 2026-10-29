@@ -61,7 +61,7 @@ def runs(period, run_id=None, session_id=None, status=None):
         """
         SELECT id,sid,state,snapshot->'created' AS created,snapshot->'ended' AS ended,
         snapshot->'tasks'->'root'->'ended' AS legacy_end,
-        snapshot->>'mode' AS mode,snapshot->'needs' AS needs,
+        snapshot->>'mode' AS mode,CASE WHEN snapshot->'sources'->'no_in_ear'->>'source'='memory' THEN (snapshot->'needs')-'no_in_ear' ELSE snapshot->'needs' END AS needs,
         snapshot->'tokens' AS tokens,snapshot->'tools' AS tools,snapshot->'models' AS models,
         snapshot->'estimated' AS estimated,snapshot->'trace_version' AS trace_version,
         coalesce(snapshot->>'impact', CASE WHEN state='Failed' THEN 'failed'
@@ -189,7 +189,7 @@ def detail(rid: str, *, include_goals=False):
     tasks = {}
     for tid, t in r["tasks"].items():
         tasks[tid] = diag.pick(t, "role state parent batch started ended")
-        if include_goals and tid != "root":
+        if include_goals and tid != "root" and "memory_epoch" not in r:
             goal = t["goal"].replace(r["input"], "用户选购需求")
             tasks[tid]["goal"] = diag.clean(goal)[:130]
     sources = {e.get("source_run") for e in r["evidence"].values()}

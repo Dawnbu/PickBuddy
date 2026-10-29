@@ -10,7 +10,7 @@ from typing import Literal
 import httpx
 from pydantic import BaseModel, ConfigDict, Field
 
-from . import model
+from . import memory_agent, model
 from . import store as db
 
 logger = logging.getLogger(__name__)
@@ -26,6 +26,7 @@ class Action(BaseModel):
     mode: Literal["full", "product", "review"] = "full"
     needs: dict = Field(default_factory=dict)
     verify: bool = False
+    memory_candidates: object | None = None
     decision: object | None = None
     refs: list[str] = Field(default_factory=list)
     recommend: list[str] = Field(default_factory=list)
@@ -120,7 +121,13 @@ class Runtime:
                 if t["attempt"] > 1:
                     raise Limit("调用重试次数已用尽")
                 try:
-                    if t.get("children"):
+                    if (
+                        tid == "root"
+                        and "memory_epoch" in r
+                        and not r.get("memory_ready")
+                    ):
+                        await memory_agent.recall(self, r)
+                    elif t.get("children"):
                         await self.join(rid, r, t)
                     elif not t["pending"]:
                         await self.decide(rid, tid, r, t)
@@ -259,6 +266,11 @@ class Runtime:
                 ),
             )
             return
+        if tid == "root" and r.get("memory_command"):
+            await self.dispatch(
+                rid, tid, r, t, Action(action="FINISH", text=r["memory_command"])
+            )
+            return
         if tid == "root" and domain.outside_catalog(r):
             action = Action(
                 action="FINISH",
@@ -267,6 +279,8 @@ class Runtime:
             await self.dispatch(rid, tid, r, t, action)
             return
         instructions = domain.instruction(t["role"])
+        if tid == "root" and "memory_epoch" in r:
+            instructions += memory_agent.INSTRUCTION
         context = domain.context(r, t)
         context["剩余工具次数"] = max(0, self.limits["tools"] - r["tools"])
         if tid == "root" and r["batches"] and r["tools"] >= self.limits["tools"]:
@@ -290,7 +304,22 @@ class Runtime:
             if used is None:
                 r["estimated"] = True
             if a:
-                t.update(pending=a.model_dump(), attempt=0)
+                if (
+                    tid == "root"
+                    and "memory_epoch" in r
+                    and isinstance(a.memory_candidates, list)
+                ):
+                    r["memory_candidates"] = list(
+                        dict.fromkeys(
+                            r.get("memory_candidates", [])
+                            + [
+                                q
+                                for q in a.memory_candidates[:6]
+                                if isinstance(q, str) and q and q in r["delta"]["text"]
+                            ]
+                        )
+                    )[:6]
+                t.update(pending=a.model_dump(exclude={"memory_candidates"}), attempt=0)
 
         db.update(
             rid,
@@ -376,7 +405,10 @@ class Runtime:
 
             def finish(r, t):
                 if tid == "root":
-                    r["result"] = self.domain.finish(r, a)
+                    if r.get("memory_command"):
+                        r["result"] = {"text": a.text, "refs": [], "recommend": []}
+                    else:
+                        r["result"] = self.domain.finish(r, a)
                     r["decision_hint"] = self.domain.decision_hint(r, a.decision)
                     r["state"] = "Completed"
                 elif not t.get("calls"):

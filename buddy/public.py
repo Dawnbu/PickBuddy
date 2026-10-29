@@ -96,6 +96,8 @@ def snapshot(r):
     label = progress(r["state"], r["batches"] > 0)
     if r["state"] == "Cancelled" and "已由新的需求替换" in r["gaps"]:
         label = "条件已更新"
+    if r["state"] == "Cancelled" and "记忆已更改，请重新提交需求" in r["gaps"]:
+        label = "记忆已更改，请重新提交需求"
     compare = [c for c in cards if not c["reason"]]
     if re.search("对比|比较|差多少", r["input"]):
         named = [
@@ -135,6 +137,8 @@ def snapshot(r):
         }
     return {
         "schema": 1,
+        "memory_used": r.get("memory_used", []),
+        "ignore_memory": r.get("ignore_memory", False),
         "comparison": comparison,
         "pending": {
             k: v for k, v in r.get("pending_needs", {}).items() if k != "skipped"

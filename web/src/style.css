@@ -125,18 +125,11 @@ main {
   box-shadow: 0 5px 15px #f5793520;
   transform: rotate(-7deg);
 }
-.sound {
+.hero > svg {
   position: absolute;
-  display: flex;
-  align-items: center;
-  gap: 5px;
-  mask-image: linear-gradient(90deg, transparent, #111 32% 68%, transparent);
-}
-.sound i {
-  display: block;
-  width: 3px;
-  border-radius: 8px;
-  background: #ffbb92;
+  top: -8px;
+  right: -19px;
+  color: #ff9c4e;
 }
 h1 {
   font-size: clamp(26px, 3.4vw, 44px);

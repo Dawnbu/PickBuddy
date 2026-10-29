@@ -37,6 +37,8 @@ export type Needs = {
   required: string | null;
 };
 export type Run = {
+  memory_used?: string[];
+  ignore_memory?: boolean;
   decision_hint?: { outcome: string; reason: string } | null;
   pending: Partial<Needs>;
   comparison: {

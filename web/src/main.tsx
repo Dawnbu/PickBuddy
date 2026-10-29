@@ -9,16 +9,18 @@ import {
   Plus,
   Square,
   ArrowUpRight,
-  Heart,
-  Headphones,
-  Mic,
+  Telescope,
+  Sparkles,
+  Wallet,
   Scale,
-  Glasses,
+  RefreshCw,
   FlaskConical,
   LoaderCircle,
 } from "lucide-react";
+import Memory from "./memory";
+import { Community, CommunityPreview, Planned, MyShares } from "./community";
 import Inbox from "./inbox";
-import { PersonalProvider, Library, Saved } from "./personal";
+import { PersonalProvider, Library, MemoryLibrary, Saved } from "./personal";
 import Result, { active } from "./result";
 import {
   Access,
@@ -34,76 +36,71 @@ import {
 } from "./account";
 import type { Run, Needs } from "./types";
 import "./style.css";
+import "./community.css";
 
 const examples = [
   {
-    icon: Mic,
-    title: "地铁通勤",
+    icon: Wallet,
+    title: "按预算选",
     text: "预算 800 元，地铁通勤想换副耳机。户外开会对方听不清我，戴眼镜，不能接受入耳式，也不开会员。",
   },
   {
     icon: Scale,
     title: "两款对比",
-    text: "甲款标准版和乙款标准版，不开会员差多少钱？平时户外打电话多，值得加钱吗？",
+    text: "帮我对比甲款和乙款的标准版，看看实际到手价、使用体验和主要差异，贵的那款值得加钱吗？",
   },
   {
-    icon: Glasses,
-    title: "久戴体验",
-    text: "我戴粗框眼镜，甲款标准版连续戴两个小时会夹头吗？有没有不同的使用反馈？",
+    icon: RefreshCw,
+    title: "值得换吗",
+    text: "现在这款用了两年，最近续航变差了，其他方面还够用。换电池和直接换新，怎么选更划算？",
   },
 ];
+function BagMark({ size }: { size: number }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 36 36" fill="none" aria-hidden>
+      <path
+        d="M11 13V10a7 7 0 0 1 14 0v3"
+        stroke="currentColor"
+        strokeWidth="2.8"
+      />
+      <path
+        d="M5 12Q5 10 8 10H28Q31 10 31 12L33 29Q33 33 29 33H7Q3 33 3 29Z"
+        fill="currentColor"
+      />
+      <path
+        d="M12 21L16 25L24 17"
+        stroke="white"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        strokeWidth="3"
+      />
+    </svg>
+  );
+}
+
 export function Brand() {
   return (
     <div className="brand">
-      <svg width="34" height="34" viewBox="0 0 36 36" fill="none" aria-hidden>
-        <path
-          d="M11 13V10a7 7 0 0 1 14 0v3"
-          stroke="currentColor"
-          strokeWidth="2.8"
-        />
-        <path
-          d="M5 12Q5 10 8 10H28Q31 10 31 12L33 29Q33 33 29 33H7Q3 33 3 29Z"
-          fill="currentColor"
-        />
-        <path
-          d="M12 21L16 25L24 17"
-          stroke="white"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-          strokeWidth="3"
-        />
-      </svg>
+      <BagMark size={34} />
       PickBuddy
     </div>
   );
 }
+
 function Home() {
   return (
     <>
-      <div className="hero">
-        <div className="sound">
-          {Array.from({ length: 35 }, (_, i) => (
-            <i
-              key={i}
-              style={{
-                height:
-                  8 +
-                  Math.abs(Math.cos(i * 1.72)) *
-                    46 *
-                    (1 - Math.abs(i - 17) / 22),
-              }}
-            />
-          ))}
-        </div>
+      <div className="hero" aria-hidden="true">
         <div className="mark">
-          <Headphones size={38} strokeWidth={2.2} />
+          <BagMark size={44} />
         </div>
+        <Sparkles size={23} />
       </div>
       <h1>
-        想选一副<span>什么样的耳机？</span>
+        今天想<span>买点什么？</span>
       </h1>
       <p className="intro">
-        告诉我你的场景和预算，我来查商品、看口碑，帮你比较。
+        说说你的需求和预算，我来查价格、看口碑，帮你做选择。
       </p>
     </>
   );
@@ -125,6 +122,7 @@ type Message = {
   view: Run | null;
 };
 type Action = {
+  ignore_memory?: boolean;
   kind: string;
   text?: string;
   changes?: Partial<Needs>;
@@ -295,7 +293,7 @@ function Sidebar({
             {remove ? (
               <p>
                 将停止「{selected.title}
-                」中的研究，清除问答、方案、决定历史、评价、纠错和执行记录。独立收藏、已购和私人笔记会保留。此操作不可恢复。
+                」中的研究，清除问答、方案、决定历史、评价、纠错和执行记录，并移除仅来自本会话的记忆。独立收藏、已购和私人笔记会保留。此操作不可恢复。
               </p>
             ) : (
               <label>
@@ -327,12 +325,30 @@ function Sidebar({
     </>
   );
 }
+const pages = {
+  shopping: "AI 选购",
+  community: "社区",
+  saved: "我的关注",
+  profile: "个人中心",
+} as const;
+type Page = keyof typeof pages;
+function currentPage(): Page {
+  const path = location.pathname.slice(1);
+  return path === "community" || path === "saved" || path === "profile"
+    ? path
+    : "shopping";
+}
 function App() {
   const [user, setUser] = useState<User>(),
     [ready, init] = useState(false);
   const [sid, select] = useState(pathSession),
-    [profile, showProfile] = useState(location.pathname === "/profile"),
-    [saved, showSaved] = useState(location.pathname === "/saved");
+    [page, setPage] = useState(currentPage),
+    [post, setPost] = useState(() =>
+      new URLSearchParams(location.search).get("post"),
+    );
+  const shopping = page === "shopping",
+    profile = page === "profile",
+    saved = page === "saved";
   const [side, sidebar] = useState(!narrow()),
     [login, access] = useState(false),
     [privacy, consent] = useState(false);
@@ -344,24 +360,31 @@ function App() {
   const [busy, block] = useState(false);
   const last = useRef(pathSession()),
     pending = useRef(new Map<string, { body: Submit; created?: string }>());
-  function goto(id: string, personal = false, favorites = false) {
+  function navigate(to: Page, id = "", article: string | null = null) {
     if (busy) return;
-    if (!personal && !favorites) last.current = id;
-    history.pushState(
-      null,
-      "",
-      favorites ? "/saved" : personal ? "/profile" : id ? "/chat/" + id : "/",
-    );
-    if (!id && !personal && !favorites && !profile && !saved) {
-      setDrafts((x) => ({ ...x, "": "" }));
-      pending.current.delete("");
-    }
+    const path =
+      to === "shopping"
+        ? id
+          ? "/chat/" + id
+          : "/"
+        : "/" + to + (article ? "?post=" + encodeURIComponent(article) : "");
+    history.pushState(null, "", path);
+    if (to === "shopping") last.current = id;
     select(id);
-    showProfile(personal);
-    showSaved(favorites);
+    setPage(to);
+    setPost(article);
+    if (!user && (to === "profile" || to === "saved")) access(true);
     warn("");
     if (narrow()) sidebar(false);
     window.scrollTo(0, 0);
+  }
+  function goto(id: string) {
+    if (busy) return;
+    if (!id && shopping) {
+      setDrafts((x) => ({ ...x, "": "" }));
+      pending.current.delete("");
+    }
+    navigate("shopping", id);
   }
   function clear() {
     identify("");
@@ -371,8 +394,8 @@ function App() {
     last.current = "";
     history.replaceState(null, "", "/");
     select("");
-    showProfile(false);
-    showSaved(false);
+    setPage("shopping");
+    setPost(null);
     consent(false);
     access(false);
     block(false);
@@ -408,7 +431,11 @@ function App() {
         tick((x) => x + 1);
       } catch (e) {
         if (e instanceof RequestError && e.status === 401) {
-          if (!identity && location.pathname !== "/") access(true);
+          if (
+            !identity &&
+            (pathSession() || ["profile", "saved"].includes(currentPage()))
+          )
+            access(true);
         } else warn("账号状态未能同步，请刷新重试。");
       } finally {
         init(true);
@@ -416,8 +443,12 @@ function App() {
     }
     function pop() {
       select(pathSession());
-      showProfile(location.pathname === "/profile");
-      showSaved(location.pathname === "/saved");
+      const target = currentPage();
+      setPage(target);
+      setPost(new URLSearchParams(location.search).get("post"));
+      if (target === "shopping") last.current = pathSession();
+      if (!identity && (target === "profile" || target === "saved"))
+        access(true);
       if (narrow()) sidebar(false);
     }
     function expired() {
@@ -448,55 +479,55 @@ function App() {
       else if (e.data.deleted) changed(e.data.deleted);
     };
   }, [sid, busy]);
-  const visible = user && !saved && !profile && side;
+  const visible = user && shopping && side;
   return (
     <div className={"workspace " + (visible ? "split" : "")}>
       <header>
         <div className="headright">
-          {user && !profile && !saved && !side && (
+          {user && shopping && !side && (
             <button aria-label="展开会话" onClick={() => sidebar(true)}>
               <PanelLeftOpen size={20} />
             </button>
           )}
           <Brand />
         </div>
-        <div className="headright">
-          <span className="badge">
-            <FlaskConical size={14} />
-            模拟数据
-          </span>
-          {(!visible || narrow()) && (
+        <nav className="site-nav" aria-label="主导航">
+          {(Object.keys(pages) as Page[]).map((target) => (
+            <button
+              key={target}
+              aria-current={target === page ? "page" : undefined}
+              disabled={busy || !ready}
+              onClick={() => {
+                if (target === page && !post) return;
+                navigate(target, target === "shopping" ? last.current : "");
+              }}
+            >
+              {pages[target]}
+            </button>
+          ))}
+        </nav>
+        <div className="headright account-tools">
+          {shopping && !visible && (
             <button
               className="new"
+              aria-label="新建会话"
               disabled={busy}
-              onClick={() => goto(profile || saved ? last.current : "")}
+              onClick={() => goto("")}
             >
               <Plus size={16} />
-              {profile || saved ? "AI 选购" : "新建会话"}
-            </button>
-          )}
-          {user && (
-            <button
-              className="personal"
-              aria-label="我的关注"
-              aria-pressed={saved}
-              disabled={busy}
-              onClick={() => goto(saved ? last.current : sid, false, !saved)}
-            >
-              <Heart size={18} />
-              <span>我的关注</span>
+              <span>新建会话</span>
             </button>
           )}
           {user ? (
             <button
-              aria-label="个人中心"
-              title={user.unread ? "有未读反馈通知" : "个人中心"}
               className="personal"
+              title={user.unread ? "有未读反馈通知" : "查看个人资料"}
+              aria-label="查看个人资料"
               disabled={busy}
-              onClick={() => goto(profile ? last.current : sid, !profile)}
+              onClick={() => navigate("profile")}
             >
               <Avatar user={user} />
-              <span>个人中心</span>
+              <span>{user.nickname}</span>
               {user.unread && <i className="unread" aria-label="有未读通知" />}
             </button>
           ) : (
@@ -508,6 +539,10 @@ function App() {
               登录
             </button>
           )}
+          <span className="badge">
+            <FlaskConical size={14} />
+            模拟数据
+          </span>
         </div>
       </header>
       {visible && (
@@ -520,72 +555,89 @@ function App() {
           fail={warn}
         />
       )}
-      <div className="stage">
-        {notice && (
-          <div role="status" className="notice">
-            {notice}
-          </div>
-        )}
-        <PersonalProvider
-          key={
-            (user?.id || "guest") +
-            (saved ? "saved" : profile ? "profile" : sid)
-          }
-          enabled={!!user && (profile || saved || !!sid)}
-          sid={profile || saved ? undefined : sid}
-          go={(id) => goto(id || last.current)}
-        >
-          {!ready ? null : saved && user ? (
-            <Saved />
-          ) : profile && user ? (
-            <Profile
-              user={user}
-              update={setUser}
-              exit={exit}
-              back={() => goto(last.current)}
-            >
-              <Library />
-              <Inbox
-                onUnread={(unread) =>
-                  setUser((u) => (u ? { ...u, unread } : u))
-                }
-              />
-            </Profile>
-          ) : (
-            <Chat
-              key={(user?.id || "guest") + sid}
-              sid={user ? sid : ""}
-              user={user}
-              busy={busy}
-              block={block}
-              draft={drafts[sid] || ""}
-              setDraft={(text) => setDrafts((x) => ({ ...x, [sid]: text }))}
-              pending={pending.current}
-              authorize={() => {
-                if (!user) access(true);
-                else consent(true);
-              }}
-              refreshList={() => tick((x) => x + 1)}
-              opened={(id) => {
-                last.current = id;
-                history.replaceState(null, "", "/chat/" + id);
-                select(id);
-              }}
-              missing={() => {
-                goto("");
-                warn("会话已删除或不可访问");
-              }}
-            />
+      <CommunityPreview
+        key={user?.id || "guest"}
+        nickname={user?.nickname}
+        open={(id) => navigate("community", "", id)}
+      >
+        <div className="stage">
+          {notice && (
+            <div role="status" className="notice">
+              {notice}
+            </div>
           )}
-        </PersonalProvider>
-      </div>
+          <PersonalProvider
+            key={(user?.id || "guest") + (shopping ? sid : page)}
+            enabled={!!user && (profile || saved || !!sid)}
+            sid={profile || saved ? undefined : sid}
+            go={(id) => goto(id || last.current)}
+          >
+            {!ready ? null : page === "community" ? (
+              <Community
+                post={post}
+                analyse={(title) => {
+                  const text = "我读了《" + title + "》，想按自己的需求选购。";
+                  setDrafts((x) => ({
+                    ...x,
+                    "": (x[""] ? x[""] + "\n" : "") + text,
+                  }));
+                  navigate("shopping");
+                }}
+              />
+            ) : saved && user ? (
+              <Saved />
+            ) : profile && user ? (
+              <Profile
+                user={user}
+                update={setUser}
+                exit={exit}
+                back={() => goto(last.current)}
+              >
+                <MemoryLibrary />
+                <Library />
+                <MyShares />
+                <Inbox
+                  onUnread={(unread) =>
+                    setUser((u) => (u ? { ...u, unread } : u))
+                  }
+                />
+              </Profile>
+            ) : !shopping ? null : (
+              <Chat
+                key={(user?.id || "guest") + sid}
+                sid={user ? sid : ""}
+                user={user}
+                busy={busy}
+                block={block}
+                draft={drafts[sid] || ""}
+                setDraft={(text) => setDrafts((x) => ({ ...x, [sid]: text }))}
+                pending={pending.current}
+                authorize={() => {
+                  if (!user) access(true);
+                  else consent(true);
+                }}
+                refreshList={() => tick((x) => x + 1)}
+                opened={(id) => {
+                  last.current = id;
+                  history.replaceState(null, "", "/chat/" + id);
+                  select(id);
+                }}
+                missing={() => {
+                  goto("");
+                  warn("会话已删除或不可访问");
+                }}
+              />
+            )}
+          </PersonalProvider>
+        </div>
+      </CommunityPreview>
       {login && (
         <Access
           initial="login"
           enter={enter}
           close={() => {
             access(false);
-            if (sid || profile || saved) goto("");
+            if (sid || profile || saved) navigate("shopping", last.current);
           }}
           reset={exit}
         />
@@ -865,6 +917,16 @@ function Chat({
                 key={m.id}
                 run={m.view}
                 mid={m.id}
+                ignore={
+                  latest === m && !sending && !waiting && !busy
+                    ? () =>
+                        send({
+                          kind: "message",
+                          text: "请按当前明确的需求重新选购，本次忽略长期记忆。",
+                          ignore_memory: true,
+                        })
+                    : undefined
+                }
                 edit={
                   latest === m && !sending
                     ? (changes) => send({ kind: "edit_needs", changes })
@@ -903,6 +965,7 @@ function Chat({
       ) : (
         <Home />
       )}
+      {user && <Memory />}
       <section className="dock">
         {(busy || waiting) && (
           <div className="live">
@@ -976,14 +1039,15 @@ function Chat({
                   ? busy
                     ? "补充新条件，可替换本次研究…"
                     : "继续提问，或修改预算和偏好…"
-                  : "比如，通勤时经常打电话，预算 800 元以内…"
+                  : "想买什么？说说用途、预算，或直接输入想对比的型号…"
             }
           />
           <div className="controls">
             <span>
-              <Headphones size={16} />
-              耳机选购
+              <Sparkles size={16} />
+              智能选购
             </span>
+            <Planned label="深度研究" icon={<Telescope size={16} />} />
             <button
               className="send"
               aria-label="发送"

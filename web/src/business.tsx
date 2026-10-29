@@ -163,6 +163,7 @@ type SystemInfo = {
   scenario: string;
   limits: Record<string, number>;
   roles: Record<string, string[]>;
+  memory_jobs: Record<string, number>;
 };
 
 export function Load<T>({
@@ -973,7 +974,7 @@ function SystemPanel({ d }: { d: SystemInfo }) {
             ["数据环境", "模拟数据 · " + d.scenario],
             ["配置模型", d.model || "未配置"],
             ["运行方式", "单机 · 单进程"],
-            ["后台权限", "单管理员 · 只读"],
+            ["后台权限", "分角色授权"],
           ]}
         />
       </Panel>
@@ -985,6 +986,17 @@ function SystemPanel({ d }: { d: SystemInfo }) {
             ["Token 预算", d.limits.tokens.toLocaleString()],
             ["执行时间", d.limits.seconds + " 秒"],
           ]}
+        />
+      </Panel>
+      <Panel title="记忆整理任务">
+        <Fields
+          items={Object.entries({
+            pending: "待处理",
+            running: "整理中",
+            done: "已完成",
+            failed: "失败",
+            discarded: "已失效",
+          }).map(([k, v]) => [v, String(d.memory_jobs[k] || 0)])}
         />
       </Panel>
       <Panel title="Agent 工具权限">

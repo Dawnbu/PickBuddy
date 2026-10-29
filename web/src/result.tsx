@@ -27,11 +27,26 @@ function tag(k: Key, v: Needs[Key]) {
   if (k === "budget") return v + " 元以内";
   return labels[k] + " · " + v;
 }
-function Requirements({ r, edit }: { r: Run; edit?: Edit }) {
+function Requirements({
+  r,
+  edit,
+  ignore,
+}: {
+  r: Run;
+  edit?: Edit;
+  ignore?: () => void;
+}) {
   const [open, toggle] = useState(false);
   const known = fields.filter((k) => r.needs[k] != null && r.needs[k] !== "");
   const pending = fields.filter((k) => r.pending?.[k] != null);
-  if (!known.length && !pending.length && !r.cards.length) return null;
+  if (
+    !known.length &&
+    !pending.length &&
+    !r.cards.length &&
+    !r.memory_used?.length &&
+    !r.ignore_memory
+  )
+    return null;
   return (
     <section className="needs">
       <div className="row">
@@ -46,6 +61,15 @@ function Requirements({ r, edit }: { r: Run; edit?: Edit }) {
           </button>
         )}
       </div>
+      {!!r.memory_used?.length && (
+        <p className="memory-applied">
+          已沿用 · {r.memory_used.join("、")}
+          {ignore && <button onClick={ignore}>本次忽略</button>}
+        </p>
+      )}
+      {r.ignore_memory && (
+        <p className="memory-applied">本次选购已忽略长期记忆</p>
+      )}
       {open && edit ? (
         <form
           onSubmit={(e) => {
@@ -140,7 +164,9 @@ export default function Result({
   run: r,
   edit,
   mid,
+  ignore,
 }: {
+  ignore?: () => void;
   run: Run;
   edit?: Edit;
   mid?: string;
@@ -205,7 +231,7 @@ export default function Result({
         <span className={active(r) ? "dot pulse" : "dot"} />
         {r.progress}
       </div>
-      <Requirements r={r} edit={edit} />
+      <Requirements r={r} edit={edit} ignore={ignore} />
       {(r.question || r.result) && (
         <div className="answer">
           {r.question ||

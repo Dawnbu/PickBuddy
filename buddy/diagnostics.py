@@ -70,11 +70,14 @@ def pick(obj, keys):
 def title(r):
     needs = r["needs"]
     labels = [
-        {"product": "查价", "review": "查口碑", "full": "选购耳机"}.get(r["mode"])
+        {"product": "查价", "review": "查口碑", "full": "综合选购"}.get(r["mode"])
     ]
     if needs.get("budget") is not None:
         labels.append(f"预算 {needs['budget']} 元")
-    if needs.get("no_in_ear"):
+    if (
+        needs.get("no_in_ear")
+        and r.get("sources", {}).get("no_in_ear", {}).get("source") != "memory"
+    ):
         labels.append("不入耳")
     return (" · ".join(filter(None, labels)) or "暂无摘要")[:60]
 
@@ -119,7 +122,7 @@ def impact(status, recovered):
 def event_summary(e):
     result = pick(
         e,
-        "seq at kind task status operation_id attempt duration_ms source action tool call tokens input_tokens output_tokens error_seq",
+        "seq at kind task status operation_id attempt duration_ms source action tool call tokens input_tokens output_tokens error_seq depth hits",
     )
     if "ids" in e:
         result["count"] = len(e["ids"])
@@ -129,6 +132,8 @@ def event_summary(e):
 
 
 def expanded(r, events, section, seq):
+    if "memory_epoch" in r and section in {"conversation", "tool"}:
+        return content("涉及个人记忆，仅提供运行摘要。")
     if section == "conversation":
         return content(
             {

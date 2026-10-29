@@ -85,10 +85,11 @@ def outside_catalog(r):
 
 
 def title(message):
+    category = "耳机" if re.search("耳机|耳麦|耳塞", message) else ""
     for key in ("通勤", "户外", "久戴", "通话", "降噪", "开会", "游戏", "运动", "眼镜"):
         if key in message:
-            return key + "耳机选购"
-    return "耳机选购" if "耳机" in message else "新的选购"
+            return key + category + "选购"
+    return category + "选购" if category else "新的选购"
 
 
 def describe(changes):
@@ -116,7 +117,10 @@ def explicit(message):
         changes["budget"] = None
     if re.search("(?:不要|不接受|不能接受|拒绝|不想要|排除|非)入耳", message):
         changes["no_in_ear"] = True
-    elif re.search("可以接受入耳|也能接受入耳|入耳式也行", message):
+    elif re.search(
+        "可以接受入耳|也能接受入耳|入耳式也行|试.{0,4}入耳|入耳式?(?:耳机)?也?(?:可以|能接受)|以后.{0,5}接受入耳",
+        message,
+    ):
         changes["no_in_ear"] = False
     if re.search(
         "不开会员|不想开会员|没有会员|非会员|无会员|不办会员|不使用会员", message
@@ -141,6 +145,8 @@ def explicit(message):
     ]
     if scenes:
         changes["scene"] = "、".join(scenes)
+    elif "通勤" in message:
+        changes["scene"] = "通勤"
     if "戴眼镜" in message:
         changes["wearer"] = "戴眼镜"
     return changes
@@ -216,10 +222,20 @@ def tool_args(r, t, tool, params):
     ):
         args.specs = []
         if tool == "search_reviews":
+            focus = " ".join(r.get("memory_used", []))
             topics = [
                 word
-                for word in ("户外", "室外", "通话", "地铁", "眼镜", "风噪", "佩戴")
-                if word in r["input"] and word not in args.query
+                for word in (
+                    "户外",
+                    "室外",
+                    "通话",
+                    "地铁",
+                    "眼镜",
+                    "风噪",
+                    "佩戴",
+                    "降噪",
+                )
+                if word in r["input"] + focus and word not in args.query
             ]
             args.query = " ".join([*topics, args.query])[:150].strip()
     return args.model_dump(exclude_defaults=True)
@@ -353,6 +369,8 @@ def cards(r):
 def context(r, t):
     shared = {"需求": r["needs"], "任务": t["goal"], "已执行": t["observations"][-8:]}
     if t["role"] == ROOT:
+        if r.get("memory_used"):
+            shared["适用偏好"] = r["memory_used"]
         shared.update(
             已跳过=r.get("skipped"),
             上轮=r["previous"],

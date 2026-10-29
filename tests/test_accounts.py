@@ -322,6 +322,11 @@ async def test_legacy_rows_are_not_claimable():
         assert (await a.get("/api/admin/dashboard")).json()["legacy_sessions"] == 1
 
 
+def test_session_title_does_not_infer_headphones_from_use_case():
+    assert shop.title("通勤想买个背包") == "通勤选购"
+    assert shop.title("通勤想换副耳机") == "通勤耳机选购"
+
+
 async def test_domain_boundary_and_repeated_questions(monkeypatch):
     async def redundant(s, c):
         if shop.ROOT in s and not c["已执行"]:
@@ -428,3 +433,36 @@ async def test_first_batch_leaves_room_for_two_targeted_checks(monkeypatch):
             r["evidence"]["O2"]["task_id"] == "2.1"
             and r["evidence"]["R3"]["task_id"] == "2.2"
         )
+
+
+async def test_six_character_user_password():
+    async with browser() as c:
+        user = "u" + uuid4().hex[:12]
+
+        async def auth_request(route, **values):
+            return await c.post("/api/auth/" + route, json=values)
+
+        assert (
+            await auth_request("register", username=user, password="12345")
+        ).status_code == 422
+        created = await auth_request("register", username=user, password="123456")
+        assert created.status_code == 200
+        assert (
+            await auth_request("password", password="123456", new_password="12345")
+        ).status_code == 422
+        assert (
+            await auth_request("password", password="123456", new_password="654321")
+        ).status_code == 200
+        assert (
+            await auth_request("login", username=user, password="654321")
+        ).status_code == 200
+        recovery = {"username": user, "recovery_code": created.json()["recovery_code"]}
+        assert (
+            await auth_request("recover", **recovery, new_password="short")
+        ).status_code == 422
+        assert (
+            await auth_request("recover", **recovery, new_password="abc123")
+        ).status_code == 200
+        assert (
+            await auth_request("login", username=user, password="abc123")
+        ).status_code == 200

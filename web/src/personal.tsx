@@ -1,3 +1,5 @@
+import Memory from "./memory";
+import { SavedPosts, Tracking, ShareDecision, Planned } from "./community";
 import {
   createContext,
   useContext,
@@ -300,7 +302,7 @@ function RecordDialog({
                 readOnly={!!e.card}
                 defaultValue={e.item?.name || e.card?.name}
                 maxLength={100}
-                placeholder="例如，通勤耳机"
+                placeholder="例如，通勤背包"
               />
             </label>
             <div className="pair">
@@ -492,6 +494,12 @@ export function ReplyActions({ r, mid }: { r: Run; mid: string }) {
           {plan ? "已存方案" : "保存方案"}
         </button>
       )}
+      {r.result && (
+        <>
+          <ShareDecision />
+          <Planned label="追踪这次需求" />
+        </>
+      )}
       <button
         disabled={busy}
         onClick={() => edit({ kind: "correction", mid, run: r })}
@@ -565,6 +573,13 @@ export function ItemActions({
           记为已购
         </button>
       )}
+      {card && (
+        <>
+          <Planned label="历史价格" />
+          <Planned label="追踪商品" />
+          <Planned label="去购买" />
+        </>
+      )}
     </div>
   );
 }
@@ -590,15 +605,33 @@ export function Saved() {
             {store.data.favorites.filter((x) => x.category === k).length}
           </button>
         ))}
+        <button
+          aria-pressed={filter === "posts"}
+          onClick={() => choose("posts")}
+        >
+          社区收藏
+        </button>
+        <button
+          aria-pressed={filter === "tracking"}
+          onClick={() => choose("tracking")}
+        >
+          追踪与提醒
+        </button>
       </div>
-      {!items.length && (
-        <Empty
-          text={
-            filter === "product"
-              ? "在商品详情中收藏感兴趣的规格"
-              : "在口碑片段下收藏使用经验"
-          }
-        />
+      {filter === "posts" ? (
+        <SavedPosts />
+      ) : filter === "tracking" ? (
+        <Tracking />
+      ) : (
+        !items.length && (
+          <Empty
+            text={
+              filter === "product"
+                ? "在商品详情中收藏感兴趣的规格"
+                : "在口碑片段下收藏使用经验"
+            }
+          />
+        )
       )}
       {items.map((x) => (
         <section key={x.id}>
@@ -646,6 +679,11 @@ const tabs = {
   corrections: "我的纠错",
 };
 type Tab = keyof typeof tabs;
+export function MemoryLibrary() {
+  const store = useContext(Personal);
+  return store ? <Memory purchases={store.data.purchases} /> : null;
+}
+
 export function Library() {
   const store = useContext(Personal);
   const [tab, choose] = useState<Tab>(),

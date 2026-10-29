@@ -43,7 +43,7 @@ def studies(sid=None, rid=None, completed=False):
         """
         SELECT id AS rid,sid AS session_id,state AS status,snapshot->'created' AS created,
           snapshot->'version' AS version,snapshot->'mode' AS mode,
-          snapshot->'needs' AS needs,snapshot->'result'->'refs' AS refs,
+          CASE WHEN snapshot->'sources'->'no_in_ear'->>'source'='memory' THEN (snapshot->'needs')-'no_in_ear' ELSE snapshot->'needs' END AS needs,snapshot->'result'->'refs' AS refs,
           snapshot->'result'->'recommend' AS recommend,
           (SELECT jsonb_object_agg(key,value->>'spec')
            FROM jsonb_each(snapshot->'evidence')) AS specs
@@ -199,7 +199,11 @@ def decision(rid: str, session: auth.Admin):
         **study(rows[0]),
         "needs": diag.clean(
             diag.pick(
-                r["needs"],
+                {
+                    k: v
+                    for k, v in r["needs"].items()
+                    if r["sources"].get(k, {}).get("source") != "memory"
+                },
                 "budget member no_in_ear scene"
                 if session["sensitive"]
                 else "budget member no_in_ear",
@@ -452,7 +456,9 @@ def feedback(
 @router.get("/feedback/{fid}", dependencies=[Depends(auth.sensitive)])
 def feedback_detail(fid: str):
     rows = admin.query(
-        """SELECT m.id AS message_id,m.rid,m.version,m.sid,m.body,m.view_json AS view,
+        """SELECT m.id AS message_id,m.rid,m.version,m.sid,CASE WHEN
+        EXISTS (SELECT 1 FROM runs r WHERE r.id=m.rid AND r.snapshot ? 'memory_epoch')
+        THEN '涉及个人记忆，正文不可见' ELSE m.body END AS body,m.view_json AS view,
       f.category,f.target,f.detail,f.evidence_key AS evidence_id FROM messages m JOIN sessions s ON s.id=m.sid
       JOIN (SELECT id,message_id,category,target,detail,evidence_key FROM corrections UNION ALL
         SELECT message_id,message_id,CASE WHEN helpful THEN 'helpful' ELSE 'unhelpful' END,'','','' FROM ratings

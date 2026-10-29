@@ -236,6 +236,10 @@ def save(c, r, kind, label, tid="root", **details):
     if kind in {"accepted", "delegate", "question"} or r["state"] in TERMINAL:
         revision(c, r)
     if kind == "question" or r["state"] in TERMINAL:
+        if "memory_epoch" in r and (kind == "question" or r["state"] == "Completed"):
+            from .memory_agent import enqueue
+
+            enqueue(c, r)
         view = public.snapshot(r)
         body = (
             view["question"] or (view["result"] or {}).get("text") or view["progress"]
@@ -271,10 +275,16 @@ def update(rid, kind, label, tid="root", mutate=None, **details):
             or s["version"] != r["version"]
         ):
             raise Stale()
-        if mutate:
-            mutate(r, r["tasks"][tid])
-        save(c, r, kind, label, tid, **details)
-        return r
+        from .memory_agent import valid
+
+        if not valid(c, s.owner_id, r):
+            terminate(c, r, "Cancelled", "记忆已更改，请重新提交需求")
+        else:
+            if mutate:
+                mutate(r, r["tasks"][tid])
+            save(c, r, kind, label, tid, **details)
+            return r
+    raise Stale()
 
 
 def terminate(c, r, state, reason, **details):
@@ -310,7 +320,12 @@ class NoConsent(Exception):
 
 def submit(sid, msg, initial, owner):
     digest = hashlib.sha256(
-        json.dumps(msg.model_dump(), sort_keys=True).encode()
+        json.dumps(
+            msg.model_dump(
+                exclude={"ignore_memory"} if msg.ignore_memory is None else set()
+            ),
+            sort_keys=True,
+        ).encode()
     ).hexdigest()
     with engine.begin() as c:
         user = row(c, "SELECT * FROM users WHERE id=:uid FOR UPDATE", uid=owner)
@@ -394,7 +409,14 @@ def submit(sid, msg, initial, owner):
                 text("INSERT INTO runs VALUES(:rid,:sid,'Pending','{}')"),
                 {"rid": r["id"], "sid": sid},
             )
-        shopping.apply_input(r, msg)
+        from .memory_agent import prepare
+
+        prepare(c, owner, r, old, msg)
+        if r.get("memory_command"):
+            r["delta"] = {"kind": msg.kind, "text": msg.text, "changes": {}}
+            r["locked"] = False
+        else:
+            shopping.apply_input(r, msg)
         append(c, r, msg.kind, msg.text)
         c.execute(
             text("""UPDATE sessions SET current_run=:rid,version=:v,last_message_at=now(),

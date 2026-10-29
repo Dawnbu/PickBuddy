@@ -148,6 +148,9 @@ def delete(sid, uid, body):
         c.execute(
             text("UPDATE sessions SET current_run=NULL WHERE id=:sid"), {"sid": sid}
         )
+        from .memory import remove_session
+
+        remove_session(c, uid, sid)
         for table in ("messages", "receipts", "need_revisions"):
             c.execute(text(f"DELETE FROM {table} WHERE sid=:sid"), {"sid": sid})
         c.execute(

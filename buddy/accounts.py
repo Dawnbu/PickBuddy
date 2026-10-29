@@ -19,7 +19,7 @@ NOTICE = db.NOTICE
 failures = {}
 lock = Lock()
 dummy_hash = hasher.hash(secrets.token_urlsafe())
-Password = Annotated[str, Field(min_length=15, max_length=128)]
+Password = Annotated[str, Field(min_length=6, max_length=128)]
 
 
 class Body(BaseModel):

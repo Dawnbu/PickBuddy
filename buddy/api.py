@@ -21,6 +21,8 @@ from . import (
     business,
     diagnostics,
     history,
+    memory,
+    memory_agent,
     operations,
     personal,
     public,
@@ -37,14 +39,15 @@ runtime = Runtime(shopping)
 async def lifespan(app):
     for rid in db.active():
         runtime.launch(rid)
+    worker = asyncio.create_task(memory_agent.worker(runtime))
     yield
-    tasks = list(runtime.running.values())
+    tasks = [worker, *runtime.running.values()]
     for task in tasks:
         task.cancel()
     await asyncio.gather(*tasks, return_exceptions=True)
 
 
-app = FastAPI(title="PickBuddy", version="0.2.2", lifespan=lifespan)
+app = FastAPI(title="PickBuddy", version="0.2.3", lifespan=lifespan)
 app.add_middleware(
     TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost", "testserver"]
 )
@@ -147,6 +150,12 @@ async def consent(body: accounts.Consent, uid: User):
             {"v": db.NOTICE, "uid": uid, "yes": body.accepted},
         )
         if not body.accepted:
+            c.execute(
+                text(
+                    "UPDATE memory_jobs SET status='discarded' WHERE owner_id=:u AND status IN ('pending','running')"
+                ),
+                {"u": uid},
+            )
             cancelled = operations.stop_research(c, uid, "授权已撤回")
         result = accounts.account(c, uid)
     for rid in cancelled:
@@ -160,6 +169,7 @@ class Message(Body):
     version: int = Field(ge=0)
     reply_to: str | None = None
     kind: Literal["message", "reply", "replace", "skip", "edit_needs"] = "message"
+    ignore_memory: bool | None = None
     changes: dict = Field(default_factory=dict)
 
     @model_validator(mode="after")
@@ -268,8 +278,10 @@ def system():
     from sqlalchemy.exc import SQLAlchemyError
 
     try:
-        available = bool(admin.query("SELECT 1"))
+        jobs = admin.query("SELECT status,count(*) n FROM memory_jobs GROUP BY status")
+        available = True
     except SQLAlchemyError:
+        jobs = []
         available = False
     scenario = os.environ.get("SCENARIO", "base")
     return {
@@ -280,7 +292,11 @@ def system():
         else "unknown",
         "model": diagnostics.clean(os.getenv("MODEL_ID")),
         "limits": runtime.limits,
-        "roles": {role: sorted(tools) for role, tools in shopping.permissions.items()},
+        "roles": {
+            **{role: sorted(tools) for role, tools in shopping.permissions.items()},
+            memory_agent.ROLE: ["abstract", "overview", "detail"],
+        },
+        "memory_jobs": {row["status"]: row["n"] for row in jobs},
     }
 
 
@@ -296,6 +312,7 @@ app.include_router(operations.inbox)
 app.include_router(accounts.router)
 app.include_router(history.router)
 app.include_router(personal.router)
+app.include_router(memory.router)
 app.include_router(business.router)
 app.include_router(auth.router)
 app.include_router(admin.router)
@@ -304,6 +321,7 @@ app.include_router(admin.router)
 web = Path(__file__).parents[1] / "web" / "dist"
 if web.is_dir():
 
+    @app.get("/community", include_in_schema=False)
     @app.get("/saved", include_in_schema=False)
     @app.get("/admin/tickets", include_in_schema=False)
     @app.get("/admin/staff", include_in_schema=False)
