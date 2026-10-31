@@ -124,7 +124,9 @@ def save_favorite(c, uid, msg, cmd):
     if cmd.category == "product":
         p = card(msg, cmd.target)
         target = p["spec"]
-        item = {k: p[k] for k in ("name", "spec", "in_ear")}
+        item = {
+            k: p[k] for k in ("name", "spec", "in_ear", "category", "attrs") if k in p
+        }
     else:
         key, item = evidence(msg, cmd.target, "excerpt")
         target = msg.evidence[key].get("origin", key)

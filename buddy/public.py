@@ -14,11 +14,11 @@ STAGES = {
     "Recovering": "正在恢复研究",
 }
 FIELDS = {
-    "O": "platform title seller price ship total member_discount applied_discount day valid_until",
+    "O": "member_only platform title seller price ship total member_discount applied_discount day valid_until",
     "R": "kind author source date scene commercial excerpt",
-    "P": "name in_ear",
+    "P": "name in_ear category attrs",
 }
-MARKER = re.compile(r"(?<![A-Za-z0-9])(?:[OR]\d+|P(?:A2?|B|C))(?![A-Za-z0-9])")
+MARKER = shopping.MARKER
 
 
 def progress(status, checking=False):
@@ -80,6 +80,7 @@ def snapshot(r):
                 **{k: card[k] for k in ("spec", "name", "total", "reason")},
                 offers=[evidence[ids[o["id"]]] for o in card["offers"]],
                 in_ear=card["in_ear"],
+                **{k: card[k] for k in ("category", "attrs") if k in card},
                 product_ref=ids.get("P" + card["spec"]),
             )
         )
@@ -99,7 +100,9 @@ def snapshot(r):
     if r["state"] == "Cancelled" and "记忆已更改，请重新提交需求" in r["gaps"]:
         label = "记忆已更改，请重新提交需求"
     compare = [c for c in cards if not c["reason"]]
-    if re.search("对比|比较|差多少", r["input"]):
+    if r.get("catalog") and re.search("对比|比较|差多少", r["input"]):
+        compare = cards
+    elif re.search("对比|比较|差多少", r["input"]):
         named = [
             c
             for c in cards
@@ -112,7 +115,8 @@ def snapshot(r):
         dict.fromkeys(e["scene"] for e in evidence.values() if e.get("excerpt"))
     )
     if (
-        re.search("户外|室外", str(r["needs"]) + r["input"])
+        not r.get("catalog")
+        and re.search("户外|室外", str(r["needs"]) + r["input"])
         and "户外通话" not in scenes
     ):
         scenes.insert(0, "户外通话")
@@ -137,6 +141,12 @@ def snapshot(r):
         }
     return {
         "schema": 1,
+        **(
+            {"category": r["catalog"]["category"], "batch": r["catalog"]["batch"]}
+            if r.get("catalog")
+            else {}
+        ),
+        "article": r.get("article"),
         "memory_used": r.get("memory_used", []),
         "ignore_memory": r.get("ignore_memory", False),
         "comparison": comparison,

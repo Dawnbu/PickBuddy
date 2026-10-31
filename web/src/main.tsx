@@ -18,7 +18,13 @@ import {
   LoaderCircle,
 } from "lucide-react";
 import Memory from "./memory";
-import { Community, CommunityPreview, Planned, MyShares } from "./community";
+import {
+  Community,
+  type Article,
+  CommunityProvider,
+  Planned,
+  MyShares,
+} from "./community";
 import Inbox from "./inbox";
 import { PersonalProvider, Library, MemoryLibrary, Saved } from "./personal";
 import Result, { active } from "./result";
@@ -47,12 +53,12 @@ const examples = [
   {
     icon: Scale,
     title: "两款对比",
-    text: "帮我对比甲款和乙款的标准版，看看实际到手价、使用体验和主要差异，贵的那款值得加钱吗？",
+    text: "帮我对比青禾 2 和方糖 7 两款手机的 256GB 版，看看实际到手价、使用体验和主要差异，贵的那款值得加钱吗？",
   },
   {
     icon: RefreshCw,
     title: "值得换吗",
-    text: "现在这款用了两年，最近续航变差了，其他方面还够用。换电池和直接换新，怎么选更划算？",
+    text: "家里的扫地机器人用了两年，总卡在 2 厘米的门槛上。预算 2500 元，有必要换带自动集尘的新款吗？",
   },
 ];
 function BagMark({ size }: { size: number }) {
@@ -122,6 +128,7 @@ type Message = {
   view: Run | null;
 };
 type Action = {
+  article?: Pick<Article, "id" | "version">;
   ignore_memory?: boolean;
   kind: string;
   text?: string;
@@ -355,6 +362,7 @@ function App() {
   const [notice, warn] = useState(
     legacy ? "旧匿名记录仅由后台保留，登录后将创建新的个人历史。" : "",
   );
+  const [reference, attach] = useState<Article>();
   const [refresh, tick] = useState(0),
     [drafts, setDrafts] = useState<Record<string, string>>({});
   const [busy, block] = useState(false);
@@ -381,6 +389,7 @@ function App() {
   function goto(id: string) {
     if (busy) return;
     if (!id && shopping) {
+      attach(undefined);
       setDrafts((x) => ({ ...x, "": "" }));
       pending.current.delete("");
     }
@@ -390,6 +399,7 @@ function App() {
     identify("");
     setUser(undefined);
     setDrafts({});
+    attach(undefined);
     pending.current.clear();
     last.current = "";
     history.replaceState(null, "", "/");
@@ -539,10 +549,12 @@ function App() {
               登录
             </button>
           )}
-          <span className="badge">
-            <FlaskConical size={14} />
-            模拟数据
-          </span>
+          {page !== "community" && (
+            <span className="badge">
+              <FlaskConical size={14} />
+              模拟数据
+            </span>
+          )}
         </div>
       </header>
       {visible && (
@@ -555,9 +567,10 @@ function App() {
           fail={warn}
         />
       )}
-      <CommunityPreview
+      <CommunityProvider
         key={user?.id || "guest"}
         nickname={user?.nickname}
+        login={() => access(true)}
         open={(id) => navigate("community", "", id)}
       >
         <div className="stage">
@@ -575,12 +588,8 @@ function App() {
             {!ready ? null : page === "community" ? (
               <Community
                 post={post}
-                analyse={(title) => {
-                  const text = "我读了《" + title + "》，想按自己的需求选购。";
-                  setDrafts((x) => ({
-                    ...x,
-                    "": (x[""] ? x[""] + "\n" : "") + text,
-                  }));
+                analyse={(a) => {
+                  attach(a);
                   navigate("shopping");
                 }}
               />
@@ -604,6 +613,8 @@ function App() {
               </Profile>
             ) : !shopping ? null : (
               <Chat
+                reference={!sid ? reference : undefined}
+                detach={() => attach(undefined)}
                 key={(user?.id || "guest") + sid}
                 sid={user ? sid : ""}
                 user={user}
@@ -618,6 +629,7 @@ function App() {
                 }}
                 refreshList={() => tick((x) => x + 1)}
                 opened={(id) => {
+                  attach(undefined);
                   last.current = id;
                   history.replaceState(null, "", "/chat/" + id);
                   select(id);
@@ -630,7 +642,7 @@ function App() {
             )}
           </PersonalProvider>
         </div>
-      </CommunityPreview>
+      </CommunityProvider>
       {login && (
         <Access
           initial="login"
@@ -672,6 +684,8 @@ function App() {
   );
 }
 function Chat({
+  reference,
+  detach,
   sid,
   user,
   draft,
@@ -686,6 +700,8 @@ function Chat({
 }: {
   sid: string;
   user?: User;
+  reference?: Article;
+  detach: () => void;
   draft: string;
   setDraft: (s: string) => void;
   busy: boolean;
@@ -825,6 +841,9 @@ function Chat({
     const reply = waiting && !replace;
     const content = action || {
       text: draft.trim(),
+      ...(reference
+        ? { article: { id: reference.id, version: reference.version } }
+        : {}),
       kind: reply ? "reply" : busy || waiting ? "replace" : "message",
       ...(reply ? { reply_to: current!.run_id } : {}),
     };
@@ -861,7 +880,7 @@ function Chat({
       if (action?.changes) keepEdit(action.changes);
       if (e instanceof RequestError) {
         pending.delete(sid);
-        if (e.status === 409) await refresh(true);
+        if (e.status === 409 && sid) await refresh(true);
         if (e.status === 403) authorize();
       }
       warn((e as Error).message);
@@ -1010,6 +1029,16 @@ function Chat({
           </div>
         )}
         <div className="composer">
+          {reference && (
+            <button
+              disabled={sending}
+              className="reference-chip"
+              aria-label="移除文章引用"
+              onClick={detach}
+            >
+              <span>参考 · {reference.title}</span> ×
+            </button>
+          )}
           <textarea
             aria-label="选购需求"
             ref={input}

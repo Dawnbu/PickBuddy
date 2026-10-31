@@ -1,4 +1,10 @@
-import { createContext, useContext, useState, type ReactNode } from "react";
+import {
+  createContext,
+  useContext,
+  useEffect,
+  useState,
+  type ReactNode,
+} from "react";
 import {
   ArrowLeft,
   ArrowUpRight,
@@ -13,196 +19,432 @@ import {
   Share2,
   ShoppingBag,
 } from "lucide-react";
-import { Modal } from "./account";
+import { Modal, request } from "./account";
 
+const base = "/api/community/";
 const types = ["决策分享", "购物攻略", "商品推荐"];
-const posts = [
-  {
-    id: "1",
-    author: "晨风",
-    date: "1 月 12 日",
-    type: types[0],
-    title: "通勤耳机试了三副，最后留下了最便宜的",
-    photo: "银色头戴耳机",
-    relation: "自费购入",
-    body: [
-      "为了找到一副适合通勤的耳机，我连续试用了三款不同价位的产品，最后却留下了价格最低的那一副。",
-      "每天坐四十分钟地铁，出站后经常接电话。第一副隔音很好，戴着眼镜走十分钟就开始压耳朵。第二副最轻，走到路口却得反复跟对方说“你再听一下”。",
-      "我带着第三副去同一个路口打了电话，又在回程戴了一路。它的隔音一般，但通话清楚，也不会压眼镜。对我来说，这两件事排在降噪前面。",
-    ],
-  },
-  {
-    id: "2",
-    author: "林间徒步",
-    date: "1 月 9 日",
-    type: types[1],
-    title: "第一次买徒步包，先量背长再选容量",
-    photo: "山路上的徒步包",
-    relation: "无商业合作",
-    body: [
-      "买徒步包时，合适的背长和背负系统跟容量一样重要。我把自己试背时最有用的几个步骤写了下来。",
-      "请同伴帮忙量一下从颈后最突出的骨头到两侧髋骨上沿连线的距离，对照品牌自己的尺码表。身高一样，背长可能差不少。",
-      "把水、外套和午餐放进去试背。先调腰带，再收紧肩带，走几级台阶看看包底是否来回碰腰。",
-    ],
-  },
-  {
-    id: "3",
-    author: "禾子",
-    date: "1 月 6 日",
-    type: types[2],
-    title: "这盏台灯，让我的小书桌空出了一半",
-    photo: "小书桌上的台灯",
-    relation: "自费购入",
-    body: [
-      "换上这盏台灯后，我的小书桌一下子清爽了很多。它的亮度够用，简洁的设计也更省空间。",
-      "我的桌深只有 50 厘米。换成细杆圆底灯之后，底座能塞进显示器边上的空位，摊开一本书也不必先挪灯。买之前可以剪一张和底座一样大的纸，在桌上试摆。",
-      "它的灯臂不能拉长。如果桌面很宽，或者需要照亮两块工作区，我会选长臂款。",
-    ],
-  },
-];
-type Post = (typeof posts)[number];
-const emptyDraft = {
+const empty = {
   type: types[1],
   title: "",
   body: "",
+  source: "个人体验",
+  citation: "",
   relation: "无商业合作",
 };
-const Preview = createContext<{
+type Content = typeof empty & { photo?: string };
+type Ref = { id: string; version: number };
+export type Article = Ref & { title: string };
+type Entry = Ref & {
+  author: string;
+  content: Content;
+  published_at: string;
+  mine: boolean;
+};
+type Post = Entry & {
+  liked: boolean;
+  saved: boolean;
+  likes: number;
+  comments: number;
+  example: boolean;
+  replies: Entry[];
+};
+type Owned = Ref & {
+  status: string;
+  content: Content;
+  parent_id?: string;
+  reason: string;
+  appeal?: string;
+};
+type Source = Ref & { title: string; comparison: string; conclusion: string };
+type EditorState = { mid?: string; item?: Owned };
+function ref({ id, version }: Ref) {
+  return { id, version };
+}
+const Space = createContext<{
   open: (id: string | null) => void;
-  write: (decision?: boolean) => void;
-  saved: string[];
-  toggle: (id: string) => void;
-  draft: string;
+  write: (options?: EditorState) => void;
+  login: () => void;
+  nickname?: string;
+  refresh: number;
+  mutate: (path: string, body: object, done?: () => void) => Promise<void>;
+  confirm: (item: Ref, kind: "report" | "appeal" | "withdraw") => void;
+  busy: boolean;
 }>(null!);
 
-export function CommunityPreview({
-  children,
-  open,
+function useData<T>(path: string): { data?: T; error?: string } {
+  const { refresh } = useContext(Space);
+  const [result, set] = useState<{ path: string; data?: T; error?: string }>();
+  useEffect(() => {
+    if (!path) return;
+    let live = true;
+    request<T>(base + path)
+      .then((data) => {
+        if (live) set({ path, data });
+      })
+      .catch((e) => {
+        if (live) set({ path, error: e.message });
+      });
+    return () => {
+      live = false;
+    };
+  }, [path, refresh]);
+  return result?.path === path ? result : {};
+}
+
+export function CommunityProvider({
   nickname,
+  open,
+  children,
+  login,
 }: {
-  children: ReactNode;
-  open: (id: string | null) => void;
   nickname?: string;
+  open: (id: string | null) => void;
+  children: ReactNode;
+  login: () => void;
 }) {
-  const [saved, setSaved] = useState<string[]>([]);
-  const [draft, setDraft] = useState(emptyDraft);
-  const [mode, setMode] = useState<"write" | "preview">();
-  function write(decision = false) {
-    if (decision) setDraft((d) => ({ ...d, type: types[0] }));
-    setMode("write");
+  const [editor, edit] = useState<EditorState>();
+  const [dialog, show] = useState<{
+    target: Ref;
+    kind: "report" | "appeal" | "withdraw";
+  }>();
+  const [notice, say] = useState("");
+  const [busy, block] = useState(false);
+  const [refresh, tick] = useState(0);
+  useEffect(() => {
+    if (notice) {
+      const id = setTimeout(() => say(""), 3500);
+      return () => clearTimeout(id);
+    }
+  }, [notice]);
+  async function mutate(path: string, body: object, done?: () => void) {
+    if (!nickname) return login();
+    if (busy) return;
+    block(true);
+    say("");
+    try {
+      await request(base + path, body);
+      tick((n) => n + 1);
+      done?.();
+    } catch (e) {
+      say((e as Error).message);
+    } finally {
+      block(false);
+    }
   }
-  const toggle = (id: string) =>
-    setSaved((ids) =>
-      ids.includes(id) ? ids.filter((x) => x !== id) : [...ids, id],
-    );
+  const write = (options: EditorState = {}) =>
+    nickname ? edit(options) : login();
+  const confirm = (target: Ref, kind: "report" | "appeal" | "withdraw") =>
+    nickname ? show({ target, kind }) : login();
   return (
-    <Preview.Provider
-      value={{ open, write, saved, toggle, draft: draft.title || draft.body }}
+    <Space.Provider
+      value={{ open, write, nickname, refresh, mutate, confirm, busy, login }}
     >
       {children}
-      {mode && (
+      {editor && (
+        <Editor
+          {...editor}
+          notice={notice}
+          close={() => edit(undefined)}
+          finish={(id) => {
+            edit(undefined);
+            if (id) open(id);
+            else say("草稿已保存，可在个人中心继续编辑");
+          }}
+        />
+      )}
+      {dialog && (
         <Modal
-          title={mode === "preview" ? "预览分享" : "写分享"}
-          close={() => setMode(undefined)}
+          title={
+            { withdraw: "确认撤回", report: "举报内容", appeal: "提交申诉" }[
+              dialog.kind
+            ]
+          }
+          close={() => show(undefined)}
         >
-          {mode === "write" ? (
-            <form
-              className="share-form"
-              onSubmit={(e) => {
-                e.preventDefault();
-                setMode("preview");
-              }}
-            >
-              <small>
-                社区预览 · 草稿仅在本页保留，刷新后清空。不会公开任何内容。
-              </small>
+          <form
+            className="share-form"
+            onSubmit={(e) => {
+              e.preventDefault();
+              const withdraw = dialog.kind === "withdraw";
+              const reason = new FormData(e.currentTarget).get("reason");
+              mutate(
+                withdraw ? "withdraw" : "cases",
+                withdraw
+                  ? ref(dialog.target)
+                  : { ...ref(dialog.target), kind: dialog.kind, reason },
+                () => {
+                  show(undefined);
+                  say(withdraw ? "已撤回" : "已提交审核");
+                },
+              );
+            }}
+          >
+            {dialog.kind === "withdraw" ? (
+              <p>撤回后无法恢复，原选购记录不受影响。</p>
+            ) : (
               <label>
-                分享类型
+                说明理由
+                <textarea name="reason" required maxLength={500} rows={4} />
+              </label>
+            )}
+            {notice && <small role="alert">{notice}</small>}
+            <button disabled={busy} className="major">
+              {dialog.kind === "withdraw" ? "确认撤回" : "提交"}
+            </button>
+          </form>
+        </Modal>
+      )}
+      {notice && !dialog && !editor && (
+        <div className="share-notice" role="status">
+          {notice}
+        </div>
+      )}
+    </Space.Provider>
+  );
+}
+
+function Disclosure({ content: c }: { content: Content }) {
+  return (
+    <small>
+      {c.source} · {c.relation}
+      {c.citation && (
+        <span className="source-link">引用出处 · {c.citation}</span>
+      )}
+    </small>
+  );
+}
+
+function Editor({
+  item,
+  mid,
+  close,
+  finish,
+  notice,
+}: EditorState & {
+  close: () => void;
+  finish: (id?: string) => void;
+  notice: string;
+}) {
+  const { nickname, busy, mutate } = useContext(Space);
+  const [id] = useState(() => item?.id || crypto.randomUUID());
+  const [draft, set] = useState(
+    item?.content || { ...empty, type: mid ? types[0] : types[1] },
+  );
+  const [preview, view] = useState(false);
+  const [selected, select] = useState(mid || "");
+  const [imported, mark] = useState(!!item?.content.source.includes("AI 辅助"));
+  const { data: sources, error } = useData<Source[]>(
+    draft.type === types[0] ? "sources" : "",
+  );
+  const current = sources?.find((x) => x.id === selected);
+  const external = draft.source.includes("外部引用");
+  function insert(text: string) {
+    mark(true);
+    set({
+      ...draft,
+      body: [draft.body, text].filter(Boolean).join("\n\n"),
+      source: external ? "AI 辅助及外部引用" : "AI 辅助",
+    });
+  }
+  function save(status: string) {
+    mutate(
+      "posts",
+      { id, version: item?.version || 0, content: draft, status },
+      () => finish(status === "published" ? id : undefined),
+    );
+  }
+  const options = (values: string[]) =>
+    values.map((v) => <option key={v}>{v}</option>);
+  return (
+    <Modal title={preview ? "预览分享" : "写分享"} close={close}>
+      {notice && <small role="alert">{notice}</small>}
+      {preview ? (
+        <div className="share-copy">
+          <h3>{draft.title}</h3>
+          <small>
+            {nickname} · {draft.type}
+          </small>
+          <p>{draft.body}</p>
+          <Disclosure content={draft} />
+          <p className="hint">
+            请检查以上公开内容，移除个人信息。发布后读者可引用文章进行选购。
+          </p>
+          <div className="row">
+            <button className="minor" onClick={() => view(false)}>
+              继续编辑
+            </button>
+            <button
+              className="major"
+              disabled={busy}
+              onClick={() => save("published")}
+            >
+              确认发布
+            </button>
+          </div>
+        </div>
+      ) : (
+        <form
+          className="share-form"
+          onSubmit={(e) => {
+            e.preventDefault();
+            view(true);
+          }}
+        >
+          <label>
+            分享类型
+            <select
+              value={draft.type}
+              onChange={(e) => set({ ...draft, type: e.target.value })}
+            >
+              {options(types)}
+            </select>
+          </label>
+          {draft.type === types[0] && (
+            <div className="source-picker">
+              <label>
+                从我的选购中选取片段（可选）
                 <select
-                  value={draft.type}
-                  onChange={(e) => setDraft({ ...draft, type: e.target.value })}
+                  value={selected}
+                  onChange={(e) => select(e.target.value)}
                 >
-                  {types.map((t) => (
-                    <option key={t}>{t}</option>
+                  <option value="">不带入选购内容</option>
+                  {sources?.map((s) => (
+                    <option key={s.id} value={s.id}>
+                      {s.title} · 需求版本 {s.version}
+                    </option>
                   ))}
                 </select>
               </label>
-              {draft.type === types[0] && (
-                <small>
-                  关联决策 ·
-                  规划中。请手动填写愿意分享的内容，私人对话不会自动带入。
-                </small>
-              )}
-              <label>
-                标题
-                <input
-                  required
-                  maxLength={70}
-                  placeholder="一句话说说你的经验"
-                  value={draft.title}
-                  onChange={(e) =>
-                    setDraft({ ...draft, title: e.target.value })
-                  }
-                />
-              </label>
-              <label>
-                正文
-                <textarea
-                  required
-                  rows={5}
-                  placeholder="比较了什么？哪些细节影响了你的选择？"
-                  value={draft.body}
-                  onChange={(e) => setDraft({ ...draft, body: e.target.value })}
-                />
-              </label>
-              <label>
-                利益关系
-                <select
-                  value={draft.relation}
-                  onChange={(e) =>
-                    setDraft({ ...draft, relation: e.target.value })
-                  }
-                >
-                  {["无商业合作", "自费购入", "获赠体验", "付费合作"].map(
-                    (v) => (
-                      <option key={v}>{v}</option>
-                    ),
+              {current && (
+                <div className="share-actions">
+                  {current.comparison && (
+                    <button
+                      className="minor"
+                      type="button"
+                      onClick={() => insert(current.comparison)}
+                    >
+                      插入商品对比
+                    </button>
                   )}
-                </select>
-              </label>
-              <button
-                className="major"
-                disabled={!draft.title.trim() || !draft.body.trim()}
-              >
-                预览分享
-              </button>
-            </form>
-          ) : (
-            <div className="share-copy">
-              <h3>{draft.title}</h3>
+                  {current.conclusion && (
+                    <button
+                      className="minor"
+                      type="button"
+                      onClick={() => insert(current.conclusion)}
+                    >
+                      插入建议结论
+                    </button>
+                  )}
+                </div>
+              )}
               <small>
-                {nickname || "访客"} · {draft.type} · {draft.relation}
+                {error ||
+                  "只有插入正文的片段才会出现在预览中，原会话保持私密。"}
               </small>
-              <p>{draft.body}</p>
-              <div className="row">
-                <button className="minor" onClick={() => setMode("write")}>
-                  继续编辑
-                </button>
-                <button disabled>发布 · 规划中</button>
-              </div>
             </div>
           )}
-        </Modal>
+          <label>
+            标题
+            <input
+              required
+              maxLength={80}
+              value={draft.title}
+              placeholder="一句话说说你的经验"
+              onChange={(e) => set({ ...draft, title: e.target.value })}
+            />
+          </label>
+          <label>
+            正文
+            <textarea
+              required
+              rows={6}
+              maxLength={8000}
+              placeholder="比较了什么？哪些细节影响了你的选择？"
+              value={draft.body}
+              onChange={(e) => set({ ...draft, body: e.target.value })}
+            />
+          </label>
+          <div className="share-fields">
+            <label>
+              内容来源
+              <select
+                value={draft.source}
+                onChange={(e) =>
+                  set({
+                    ...draft,
+                    source: e.target.value,
+                    citation: e.target.value.includes("外部")
+                      ? draft.citation
+                      : "",
+                  })
+                }
+              >
+                {options(
+                  imported
+                    ? ["AI 辅助", "AI 辅助及外部引用"]
+                    : ["个人体验", "AI 辅助", "外部引用", "AI 辅助及外部引用"],
+                )}
+              </select>
+            </label>
+            <label>
+              利益关系
+              <select
+                value={draft.relation}
+                onChange={(e) => set({ ...draft, relation: e.target.value })}
+              >
+                {options(["无商业合作", "自费购入", "获赠体验", "付费合作"])}
+              </select>
+            </label>
+          </div>
+          {external && (
+            <label>
+              引用出处
+              <input
+                required
+                value={draft.citation}
+                maxLength={400}
+                onChange={(e) => set({ ...draft, citation: e.target.value })}
+              />
+            </label>
+          )}
+          <div className="row">
+            {item?.status !== "published" && (
+              <button
+                className="minor"
+                type="button"
+                disabled={busy}
+                onClick={() => save("draft")}
+              >
+                保存草稿
+              </button>
+            )}
+            <button
+              className="major"
+              disabled={
+                busy ||
+                !draft.title.trim() ||
+                !draft.body.trim() ||
+                draft.body.length > 8000 ||
+                (external && !draft.citation.trim())
+              }
+            >
+              预览分享
+            </button>
+          </div>
+        </form>
       )}
-    </Preview.Provider>
+    </Modal>
   );
 }
 
 function Byline({ post }: { post: Post }) {
   return (
     <div className="byline">
-      <span data-portrait={post.id}>{post.author[0]}</span>
-      <b>{post.author}</b> · {post.date} · {post.type}
+      <span data-portrait={post.id}>{Array.from(post.author)[0]}</span>
+      <b>{post.author}</b> ·{" "}
+      {new Date(post.published_at).toLocaleDateString("zh-CN")} ·{" "}
+      {post.content.type}
+      {post.example && <small>示例</small>}
     </div>
   );
 }
@@ -210,47 +452,167 @@ function Cover({ post }: { post: Post }) {
   return (
     <span
       role="img"
-      aria-label={post.photo}
+      aria-label={post.content.photo}
       className="post-cover"
       data-cover={post.id}
     />
   );
 }
-function Save({ post }: { post: Post }) {
-  const { saved, toggle } = useContext(Preview);
-  const active = saved.includes(post.id);
+function Interactions({ post }: { post: Post }) {
+  const { busy, mutate, open } = useContext(Space);
+  function toggle(kind: string, active: boolean) {
+    mutate("reaction", { ...ref(post), kind, active });
+  }
   return (
-    <button
-      className="keep-post"
-      aria-pressed={active}
-      onClick={() => toggle(post.id)}
-    >
-      <Bookmark size={17} fill={active ? "currentColor" : "none"} />
-      {active ? "已收藏" : "收藏"}
-    </button>
+    <>
+      <button
+        className="keep-post"
+        disabled={busy}
+        aria-pressed={post.liked}
+        onClick={() => toggle("like", !post.liked)}
+      >
+        <Heart size={16} fill={post.liked ? "currentColor" : "none"} />
+        点赞 {post.likes}
+      </button>
+      <button
+        className="keep-post"
+        disabled={busy}
+        aria-pressed={post.saved}
+        onClick={() => toggle("save", !post.saved)}
+      >
+        <Bookmark size={16} fill={post.saved ? "currentColor" : "none"} />
+        {post.saved ? "已收藏" : "收藏"}
+      </button>
+      {!post.replies && (
+        <button className="keep-post" onClick={() => open(post.id)}>
+          <MessageCircle size={16} />
+          评论 {post.comments}
+        </button>
+      )}
+    </>
   );
 }
 function Feed({ items }: { items: Post[] }) {
-  const { open } = useContext(Preview);
-  return items.map((post) => (
-    <div key={post.id} className="post-row">
+  const { open } = useContext(Space);
+  return items.map((p) => (
+    <div key={p.id} className="post-row">
       <div>
-        <Byline post={post} />
-        <button className="post-title" onClick={() => open(post.id)}>
-          {post.title}
+        <Byline post={p} />
+        <button className="post-title" onClick={() => open(p.id)}>
+          {p.content.title}
         </button>
-        <p>{post.body[0]}</p>
-        <Save post={post} />
+        <p>{p.content.body.slice(0, 180)}</p>
+        <div className="share-actions">
+          <Interactions post={p} />
+        </div>
       </div>
-      <button
-        className="post-image"
-        aria-label={"阅读" + post.title}
-        onClick={() => open(post.id)}
-      >
-        <Cover post={post} />
-      </button>
+      {p.content.photo && (
+        <button
+          className="post-image"
+          aria-label={"阅读" + p.content.title}
+          onClick={() => open(p.id)}
+        >
+          <Cover post={p} />
+        </button>
+      )}
     </div>
   ));
+}
+function Reader({
+  id,
+  analyse,
+}: {
+  id: string;
+  analyse: (article: Article) => void;
+}) {
+  const { open, nickname, login, confirm, busy, mutate } = useContext(Space);
+  const { data: p, error } = useData<Post>("posts/" + encodeURIComponent(id));
+  const [comment, set] = useState("");
+  const [key, renew] = useState(() => crypto.randomUUID());
+  return (
+    <main className="community reader">
+      <button onClick={() => open(null)}>
+        <ArrowLeft size={17} />
+        返回社区
+      </button>
+      {!p ? (
+        <p>{error ? "这篇分享暂时无法访问。" : "正在读取分享…"}</p>
+      ) : (
+        <>
+          <h1>{p.content.title}</h1>
+          <Byline post={p} />
+          {p.content.photo && <Cover post={p} />}
+          <p className="draft-label">{p.content.body}</p>
+          <Disclosure content={p.content} />
+          <div className="article-links">
+            <Interactions post={p} />
+            {!p.mine && (
+              <button onClick={() => confirm(p, "report")}>举报</button>
+            )}
+            <button
+              className="major"
+              onClick={() => analyse({ ...ref(p), title: p.content.title })}
+            >
+              按我的需求分析
+              <ArrowUpRight size={16} />
+            </button>
+          </div>
+          <small>仅引用本文，选购条件由你填写。商品与口碑使用模拟数据。</small>
+          <section className="discussion">
+            <h3>评论 · {p.comments}</h3>
+            {nickname ? (
+              <form
+                className="share-form"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  mutate(
+                    "comments",
+                    { ...ref(p), comment_id: key, body: comment },
+                    () => {
+                      set("");
+                      renew(crypto.randomUUID());
+                    },
+                  );
+                }}
+              >
+                <textarea
+                  rows={3}
+                  maxLength={500}
+                  aria-label="评论内容"
+                  value={comment}
+                  onChange={(e) => set(e.target.value)}
+                  placeholder="说说你的经验或疑问…"
+                />
+                <button className="minor" disabled={busy || !comment.trim()}>
+                  发表评论
+                </button>
+              </form>
+            ) : (
+              <button className="minor" onClick={login}>
+                登录后评论
+              </button>
+            )}
+            {p.replies.map((c) => (
+              <div key={c.id} className="comment-entry">
+                <div className="row">
+                  <small>
+                    {c.author} ·{" "}
+                    {new Date(c.published_at).toLocaleString("zh-CN")}
+                  </small>
+                  <button
+                    onClick={() => confirm(c, c.mine ? "withdraw" : "report")}
+                  >
+                    {c.mine ? "撤回" : "举报"}
+                  </button>
+                </div>
+                <p className="draft-label">{c.content.body}</p>
+              </div>
+            ))}
+          </section>
+        </>
+      )}
+    </main>
+  );
 }
 
 export function Community({
@@ -258,53 +620,19 @@ export function Community({
   analyse,
 }: {
   post: string | null;
-  analyse: (title: string) => void;
+  analyse: (article: Article) => void;
 }) {
-  const { open, write } = useContext(Preview);
+  const { write } = useContext(Space);
   const [type, filter] = useState("全部"),
-    [query, search] = useState("");
-  const current = posts.find((x) => x.id === post);
-  const items = posts.filter(
-    (p) =>
-      (type === "全部" || p.type === type) &&
-      [p.title, p.author, ...p.body].join(" ").includes(query.trim()),
-  );
-  if (current)
-    return (
-      <main className="community reader">
-        <button onClick={() => open(null)}>
-          <ArrowLeft size={17} />
-          返回社区
-        </button>
-        <h1>{current.title}</h1>
-        <Byline post={current} />
-        <Cover post={current} />
-        {current.body.map((line) => (
-          <p key={line}>{line}</p>
-        ))}
-        <small>
-          示例文章 · 个人体验 · {current.relation} · 收藏仅在本页保留
-        </small>
-        <div className="article-links">
-          <Save post={current} />
-          <button disabled>
-            <Heart size={16} />
-            点赞
-          </button>
-          <button disabled>
-            <MessageCircle size={16} />
-            评论 · 规划中
-          </button>
-          <button className="major" onClick={() => analyse(current.title)}>
-            按我的需求分析
-            <ArrowUpRight size={16} />
-          </button>
-        </div>
-        <small>
-          仅将文章标题带入输入框，由你补充需求。目前支持模拟耳机选购。
-        </small>
-      </main>
-    );
+    [query, search] = useState(""),
+    [offset, page] = useState(0);
+  const params = new URLSearchParams({
+    category: type === "全部" ? "" : type,
+    q: query,
+    offset: String(offset),
+  });
+  const { data: items, error } = useData<Post[]>(post ? "" : "posts?" + params);
+  if (post) return <Reader key={post} id={post} analyse={analyse} />;
   return (
     <main className="community">
       <div className="community-head">
@@ -316,7 +644,11 @@ export function Community({
             placeholder="搜索社区"
             aria-label="搜索社区"
             value={query}
-            onChange={(e) => search(e.target.value)}
+            maxLength={100}
+            onChange={(e) => {
+              page(0);
+              search(e.target.value);
+            }}
           />
         </label>
         <button className="major" onClick={() => write()}>
@@ -326,51 +658,76 @@ export function Community({
       </div>
       <div className="community-types">
         {["全部", ...types].map((t) => (
-          <button key={t} aria-pressed={type === t} onClick={() => filter(t)}>
+          <button
+            key={t}
+            aria-pressed={type === t}
+            onClick={() => {
+              page(0);
+              filter(t);
+            }}
+          >
             {t}
           </button>
         ))}
       </div>
-      <small className="preview-note">
-        社区预览 · 示例文章，收藏与草稿仅在当前页面保留
-      </small>
-      <Feed items={items} />
-      {!items.length && (
-        <div className="no-post">
-          没有找到相关分享。
-          <button
-            className="minor"
-            onClick={() => {
-              search("");
-              filter("全部");
-            }}
-          >
-            清空筛选
-          </button>
-        </div>
+      {items ? (
+        <>
+          <Feed items={items} />
+          {!items.length && (
+            <div className="no-post">
+              没有找到相关分享。
+              <button
+                className="minor"
+                onClick={() => {
+                  page(0);
+                  search("");
+                  filter("全部");
+                }}
+              >
+                清空筛选
+              </button>
+            </div>
+          )}
+          <div className="share-actions">
+            {offset > 0 && (
+              <button className="minor" onClick={() => page(offset - 20)}>
+                上一页
+              </button>
+            )}
+            {items.length === 20 && (
+              <button className="minor" onClick={() => page(offset + 20)}>
+                下一页
+              </button>
+            )}
+          </div>
+        </>
+      ) : (
+        <p>{error || "正在读取分享…"}</p>
       )}
     </main>
   );
 }
 
 export function SavedPosts() {
-  const { saved, open } = useContext(Preview);
+  const { open } = useContext(Space);
+  const { data, error } = useData<Post[]>("saved");
   return (
     <>
-      <small>社区预览 · 刷新后清空</small>
-      {saved.length ? (
-        <Feed items={posts.filter((p) => saved.includes(p.id))} />
+      {data?.length ? (
+        <Feed items={data} />
       ) : (
-        <p>还没有收藏的社区文章。</p>
+        <p>{error || (data ? "还没有收藏的社区文章。" : "加载中…")}</p>
       )}
       <button className="minor" onClick={() => open(null)}>
-        去社区看看 <ArrowUpRight size={15} />
+        去社区看看
+        <ArrowUpRight size={15} />
       </button>
     </>
   );
 }
 export function MyShares() {
-  const { draft, write } = useContext(Preview);
+  const { open, write, confirm } = useContext(Space);
+  const { data, error } = useData<Owned[]>("mine");
   return (
     <section>
       <div className="row">
@@ -379,18 +736,64 @@ export function MyShares() {
           我的分享
         </h3>
         <button className="minor" onClick={() => write()}>
-          {draft ? "继续编辑" : "写分享"}
+          写分享
         </button>
       </div>
-      {draft && <p className="draft-label">临时草稿 · {draft.slice(0, 70)}</p>}
-      <small>发布与撤回 · 规划中。草稿仅在本页保留。</small>
+      {error && <p>{error}</p>}
+      {data?.length === 0 && (
+        <small>草稿、已发布的分享和评论会保存在这里。</small>
+      )}
+      {data?.map((x) => (
+        <div key={x.id} className="comment-entry">
+          <small>
+            {x.content.type} ·{" "}
+            {x.status === "draft"
+              ? "草稿"
+              : x.status === "removed"
+                ? "已下架"
+                : "已发布"}
+          </small>
+          <p className="draft-label">
+            {x.content.title || x.content.body.slice(0, 100) || "未命名草稿"}
+          </p>
+          {x.status === "removed" && (
+            <small>
+              下架原因 · {x.reason}
+              {x.appeal && "　申诉 · " + x.appeal}
+            </small>
+          )}
+          <div className="share-actions">
+            {x.status === "published" && (
+              <button
+                className="minor"
+                onClick={() => open(x.parent_id || x.id)}
+              >
+                查看原文
+              </button>
+            )}
+            {!x.parent_id && x.status !== "removed" && (
+              <button className="minor" onClick={() => write({ item: x })}>
+                {x.status === "draft" ? "继续编辑" : "编辑分享"}
+              </button>
+            )}
+            {x.status === "removed" && !x.appeal && (
+              <button className="minor" onClick={() => confirm(x, "appeal")}>
+                申诉
+              </button>
+            )}
+            <button className="minor" onClick={() => confirm(x, "withdraw")}>
+              {x.status === "draft" ? "删除草稿" : "撤回"}
+            </button>
+          </div>
+        </div>
+      ))}
     </section>
   );
 }
-export function ShareDecision() {
-  const { write } = useContext(Preview);
+export function ShareDecision({ mid }: { mid: string }) {
+  const { write } = useContext(Space);
   return (
-    <button onClick={() => write(true)}>
+    <button onClick={() => write({ mid })}>
       <Share2 />
       分享决策
     </button>

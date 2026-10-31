@@ -757,3 +757,24 @@
     border-bottom: 1px solid #eeeef1;
   }
 }
+
+.community-review .panel {
+  padding: 18px;
+  margin-top: 16px;
+}
+.community-review summary {
+  cursor: pointer;
+  line-height: 1.7;
+  font-weight: 600;
+}
+.community-review b,
+.community-review [aria-pressed="true"] {
+  color: #bf4a19;
+}
+.community-review input {
+  flex: 1;
+  min-width: min(100%, 250px);
+}
+.community-review details[open] summary {
+  margin-bottom: 14px;
+}

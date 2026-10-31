@@ -37,6 +37,16 @@ PRIVATE = re.compile(
 )
 
 
+def clean_identifier(value):
+    # Generated UUIDs may contain a digit sequence resembling a phone number.
+    if isinstance(value, str) and re.fullmatch(
+        r"[a-f0-9]{8}(?P<sep>-?)[a-f0-9]{4}(?P=sep)4[a-f0-9]{3}(?P=sep)[89ab][a-f0-9]{3}(?P=sep)[a-f0-9]{12}",
+        value,
+    ):
+        return value
+    return clean(value)
+
+
 def clean(value):
     if isinstance(value, str):
         for key in ("ARK_API_KEY", "PG_PASSWORD", "ADMIN_PASSWORD_HASH"):
@@ -48,7 +58,9 @@ def clean(value):
         return [clean(v) for v in value]
     if isinstance(value, dict):
         return {
-            clean(k): clean(v)
+            clean(k): clean_identifier(v)
+            if k in {"rid", "sid", "message_id"}
+            else clean(v)
             for k, v in value.items()
             if not SECRET_FIELD.search(re.sub("[^a-zA-Z]", "", k))
         }

@@ -93,10 +93,6 @@
   border-bottom: 1px solid var(--line);
   font-size: 17px;
 }
-.preview-note {
-  font-size: 12px;
-  margin: 15px 0 0;
-}
 .post-row {
   display: grid;
   align-items: center;
@@ -380,13 +376,25 @@
     gap: 4px;
     height: 49px;
   }
-  .preview-note {
-    font-size: 11px;
-  }
   .post-row {
     grid-template-columns: minmax(0, 1fr) 29%;
     align-items: start;
+    row-gap: 0;
   }
+  .post-row:has(.post-image) > div {
+    display: contents;
+  }
+  .post-row .byline {
+    grid-column: 1 / -1;
+  }
+  .post-row .post-image {
+    grid-column: 2;
+    grid-row: 2 / 4;
+  }
+  .post-row .share-actions {
+    grid-column: 1 / -1;
+  }
+
   .byline {
     gap: 5px;
   }
@@ -399,7 +407,7 @@
     font-size: 17px;
   }
   .post-row .post-cover {
-    margin-top: 35px;
+    margin-top: 12px;
     aspect-ratio: 1;
     border-radius: 10px;
   }
@@ -407,6 +415,7 @@
   .post-image:hover .post-cover::before {
     width: 160%;
     left: -30%;
+    transition: none;
   }
   .reader .post-cover {
     aspect-ratio: 1.65;
@@ -434,4 +443,96 @@
   .byline {
     font-size: 11px;
   }
+}
+
+.post-row:not(:has(.post-image)) {
+  grid-template-columns: minmax(0, 1fr);
+}
+.byline {
+  flex-wrap: wrap;
+}
+.byline b {
+  max-width: 13em;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
+}
+.byline small,
+.reference-chip {
+  border-radius: 8px;
+  background: #fff2e9;
+  color: #ad421a;
+  padding: 3px 8px;
+}
+.reference-chip {
+  max-width: 100%;
+  font-size: 14px;
+  padding: 6px 12px;
+  margin-bottom: 10px;
+}
+.reference-chip span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.share-notice {
+  position: fixed;
+  bottom: 32px;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 12px 18px;
+  color: white;
+  background: #2b2c2a;
+  border-radius: 12px;
+  z-index: 20;
+}
+.share-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+.source-picker {
+  min-width: 0;
+  display: grid;
+  gap: 10px;
+  padding: 12px;
+  background: #faf9f7;
+  border-radius: 12px;
+}
+.share-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px 18px;
+  flex-wrap: wrap;
+  margin-top: 10px;
+}
+.share-actions .keep-post {
+  padding-inline: 0;
+}
+.reader,
+.share-copy,
+.post-row,
+.community-review {
+  overflow-wrap: anywhere;
+}
+.source-link {
+  display: block;
+  margin-top: 6px;
+}
+.discussion {
+  margin-top: 32px;
+}
+.discussion form button {
+  margin: 12px 0 18px auto;
+}
+.comment-entry {
+  padding: 16px 0;
+  border-top: 1px solid var(--line);
+}
+.comment-entry p {
+  margin: 8px 0;
+}
+.comment-entry .row button {
+  font-size: 14px;
+  color: var(--muted);
 }

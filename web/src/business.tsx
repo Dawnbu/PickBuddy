@@ -1,3 +1,4 @@
+import { attribute, type Attributes } from "./types";
 import { useContext, useState, useEffect, type ReactNode } from "react";
 import {
   ArrowLeft,
@@ -90,6 +91,11 @@ type Dashboard = {
   errors: Fault[];
 };
 type RecordItem = {
+  category?: string;
+  attrs?: Attributes;
+  batch?: string;
+  member_only?: boolean;
+  active?: boolean;
   id: string;
   spec: string;
   name: string;
@@ -127,6 +133,7 @@ type Evidence = Omit<RecordItem, "cited"> & {
 };
 type Decision = Study & {
   scenario: string;
+  batch?: string;
   difference: number | null;
   needs: {
     member: boolean | null;
@@ -582,14 +589,14 @@ function DecisionPanel({ d }: { d: Decision }) {
               </>,
             ],
             ["开始时间", date(d.created)],
-            ["模拟场景", d.scenario],
+            ["模拟场景", d.batch || d.scenario],
             ["预算", n.budget == null ? "未指定" : n.budget + " 元"],
             [
               "会员",
               n.member == null ? "未确认" : n.member ? "已具备" : "不使用",
             ],
             ["使用场景", n.scene || "未记录"],
-            ["佩戴限制", n.no_in_ear ? "非入耳" : "未指定"],
+            d.batch ? ["商品品类", d.evidence.find((e) => e.category)?.category || "未记录"] : ["佩戴限制", n.no_in_ear ? "非入耳" : "未指定"],
             ["推荐规格", d.recommend.join("、") || "无推荐"],
             ["两款差价", money(d.difference ?? undefined)],
           ]}
@@ -742,6 +749,11 @@ function Filters({
           options={{ ...states, Empty: "空会话" }}
         />
       )}
+      {["products","offers","reviews"].includes(section) && (
+        <Filter name="category" title="全部品类" options={Object.fromEntries(
+          ["耳机","手机","笔记本","平板","相机","扫地机器人"].map((s) => [s,s])
+        )} />
+      )}
       {products && ["offers", "reviews", "decisions"].includes(section) && (
         <Filter name="spec" title="全部规格" options={products} />
       )}
@@ -780,7 +792,7 @@ function Filters({
 }
 function Catalog({ d }: { d: Page<RecordItem> }) {
   const cells: Record<string, string[]> = {
-    products: ["规格 / 名称", "佩戴方式", "报价", "口碑"],
+    products: ["规格 / 名称", "品类", "报价", "口碑"],
     offers: ["报价 / 商家", "规格", "标价 + 运费", "会员优惠", "库存"],
     reviews: ["口碑 / 场景", "规格", "来源 / 作者", "类型", "发布日期"],
     sources: ["来源名称", "类型", "覆盖规格", "记录数"],
@@ -806,7 +818,7 @@ function Catalog({ d }: { d: Page<RecordItem> }) {
           if (section === "products")
             return [
               name,
-              r.in_ear ? "入耳式" : "非入耳式",
+              r.category || (r.in_ear ? "入耳式" : "非入耳式"),
               <a href={link("offers", { spec: r.spec })}>{r.offers} 条</a>,
               <a href={link("reviews", { spec: r.spec })}>{r.reviews} 条</a>,
               counts,
@@ -819,8 +831,8 @@ function Catalog({ d }: { d: Page<RecordItem> }) {
               </>,
               spec,
               money(r.price) + " + " + money(r.ship),
-              money(r.member_discount),
-              r.stock ? "有货" : "缺货",
+              r.member_only ? "会员专享" : money(r.member_discount),
+              r.active === false ? "已过期" : r.stock ? "有货" : "缺货",
               counts,
             ];
           if (section === "reviews")
@@ -870,9 +882,13 @@ function ItemPanel({ d }: { d: ItemDetail }) {
       </a>,
     ],
   ];
+  if (r.batch) values.push(["模拟批次", r.batch], ["品类", r.category]);
+  if (r.attrs) {
+    for (const [key, value] of Object.entries(r.attrs))
+      values.push([key.split("_")[0], attribute(key,value)]);
+  } else if (prod) values.push(["佩戴方式", r.in_ear ? "入耳式" : "非入耳式"]);
   if (prod)
     values.push(
-      ["佩戴方式", r.in_ear ? "入耳式" : "非入耳式"],
       [
         "商家报价",
         <a className="accent" href={link("offers", { spec: r.spec })}>
@@ -897,8 +913,8 @@ function ItemPanel({ d }: { d: ItemDetail }) {
       ["标价", money(r.price)],
       ["运费", money(r.ship)],
       ["库存", r.stock ? "有货" : "缺货"],
-      ["会员优惠", money(r.member_discount)],
-      ["优惠截止日（不含）", r.member_discount ? r.valid_until : "无优惠"],
+      ["会员优惠", r.member_only ? "会员专享" : money(r.member_discount)],
+      r.batch ? ["报价截止", r.valid_until + (r.active ? "" : " · 已过期")] : ["优惠截止日（不含）", r.member_discount ? r.valid_until : "无优惠"],
     );
   if (section === "reviews")
     values.push(

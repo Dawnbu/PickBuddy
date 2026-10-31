@@ -19,6 +19,7 @@ from . import (
     admin,
     auth,
     business,
+    community,
     diagnostics,
     history,
     memory,
@@ -47,7 +48,7 @@ async def lifespan(app):
     await asyncio.gather(*tasks, return_exceptions=True)
 
 
-app = FastAPI(title="PickBuddy", version="0.2.3", lifespan=lifespan)
+app = FastAPI(title="PickBuddy", version="0.3.1", lifespan=lifespan)
 app.add_middleware(
     TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost", "testserver"]
 )
@@ -169,6 +170,7 @@ class Message(Body):
     version: int = Field(ge=0)
     reply_to: str | None = None
     kind: Literal["message", "reply", "replace", "skip", "edit_needs"] = "message"
+    article: community.Reference | None = None
     ignore_memory: bool | None = None
     changes: dict = Field(default_factory=dict)
 
@@ -310,6 +312,8 @@ async def status(uid: str, body: operations.Status, session: auth.Owner):
 app.include_router(operations.router)
 app.include_router(operations.inbox)
 app.include_router(accounts.router)
+app.include_router(community.router)
+app.include_router(community.staff)
 app.include_router(history.router)
 app.include_router(personal.router)
 app.include_router(memory.router)
@@ -323,6 +327,7 @@ if web.is_dir():
 
     @app.get("/community", include_in_schema=False)
     @app.get("/saved", include_in_schema=False)
+    @app.get("/admin/community", include_in_schema=False)
     @app.get("/admin/tickets", include_in_schema=False)
     @app.get("/admin/staff", include_in_schema=False)
     @app.get("/admin/audit", include_in_schema=False)

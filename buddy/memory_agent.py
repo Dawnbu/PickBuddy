@@ -22,6 +22,10 @@ SELF = r"自己|本人|给我|帮我|我(?:要|买|想|用|戴|平时|一直|以
 PRODUCTS = {
     "耳机": "电子类",
     "手机": "电子类",
+    "笔记本": "电子类",
+    "平板": "电子类",
+    "相机": "电子类",
+    "扫地机器人": "生活类",
     "电脑": "电子类",
     "保温杯": "生活类",
     "水杯": "生活类",
@@ -61,6 +65,8 @@ def prepare(c, uid, r, old, msg):
     reuse = bool(
         had
         and not changed
+        and prev.get("catalog", {}).get("category")
+        == r.get("catalog", {}).get("category")
         and not ignore
         and not prev.get("memory_command")
         and state
@@ -252,6 +258,8 @@ async def recall(runtime, r):
     msg = r["delta"]["text"]
     history = r.get("memory_command") == "recall"
     product = next((p for p in PRODUCTS if p in msg), "" if history else "耳机")
+    if r.get("catalog") and not history:
+        product = r["catalog"]["category"]
     items = []
     answer = r.get("memory_command")
     depth = "skip"

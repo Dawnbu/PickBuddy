@@ -54,7 +54,7 @@ type Favorite = {
   category: string;
   target: string;
   sid: string | null;
-  item: Evidence & { name: string; in_ear: boolean };
+  item: Evidence & { name: string; category?: string; in_ear: boolean | null };
 };
 type Records = {
   version: number;
@@ -496,7 +496,7 @@ export function ReplyActions({ r, mid }: { r: Run; mid: string }) {
       )}
       {r.result && (
         <>
-          <ShareDecision />
+          <ShareDecision mid={mid} />
           <Planned label="追踪这次需求" />
         </>
       )}
@@ -638,7 +638,7 @@ export function Saved() {
           {filter === "product" ? (
             <>
               <h3>{x.item.name}</h3>
-              <small>{x.item.in_ear ? "入耳式" : "非入耳式"} · 模拟商品</small>
+              <small>{x.item.category || (x.item.in_ear ? "入耳式" : "非入耳式")} · 模拟商品</small>
             </>
           ) : (
             <>

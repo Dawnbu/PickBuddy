@@ -9,7 +9,7 @@ from uuid import uuid4
 from dotenv import load_dotenv
 from sqlalchemy import URL, create_engine, text
 
-from . import public, shopping
+from . import local_catalog, public, shopping
 
 NOTICE = 1
 load_dotenv()
@@ -322,7 +322,9 @@ def submit(sid, msg, initial, owner):
     digest = hashlib.sha256(
         json.dumps(
             msg.model_dump(
-                exclude={"ignore_memory"} if msg.ignore_memory is None else set()
+                exclude={
+                    k for k in ("ignore_memory", "article") if getattr(msg, k) is None
+                }
             ),
             sort_keys=True,
         ).encode()
@@ -348,6 +350,10 @@ def submit(sid, msg, initial, owner):
             raise Conflict()
         ver = s["version"] + 1
         prev = s["current_run"]
+        if msg.article:
+            from . import community
+
+            community.validate_reference(c, msg, prev)
         old = (
             row(c, "SELECT snapshot FROM runs WHERE id=:rid FOR UPDATE", rid=prev)[
                 "snapshot"
@@ -388,6 +394,7 @@ def submit(sid, msg, initial, owner):
                 state="Pending",
                 seq=0,
                 input=msg.text,
+                article=msg.article.model_dump() if msg.article else None,
                 tasks={"root": task("Coordinator", msg.text)},
                 batches=0,
                 tools=0,
@@ -411,6 +418,7 @@ def submit(sid, msg, initial, owner):
             )
         from .memory_agent import prepare
 
+        local_catalog.bind(c, r, old, msg.text)
         prepare(c, owner, r, old, msg)
         if r.get("memory_command"):
             r["delta"] = {"kind": msg.kind, "text": msg.text, "changes": {}}

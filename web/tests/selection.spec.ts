@@ -374,7 +374,7 @@ test("category memory, session override and deletion", async ({ page }) => {
   ).toBe(true);
 });
 
-test("community preview keeps drafts local and preserves shopping input", async ({
+test("community reference stays separate from shopping input", async ({
   page,
 }) => {
   await page.goto("/");
@@ -388,17 +388,21 @@ test("community preview keeps drafts local and preserves shopping input", async 
   await page.getByLabel("搜索社区").fill("不存在");
   await page.getByText("清空筛选").click();
   await page.locator(".post-title").first().click();
-  await page.reload();
   await expect(page.getByText("按我的需求分析")).toBeVisible();
   await page.getByText("按我的需求分析").click();
-  await expect(page.getByLabel("选购需求")).toHaveValue(/通勤耳机试了三副/);
+  await expect(page.getByLabel("选购需求")).toHaveValue("通勤预算 800");
+  await expect(page.getByLabel("移除文章引用")).toContainText(
+    "通勤耳机试了三副",
+  );
+  await page.getByLabel("移除文章引用").click();
+  await page.goBack();
+  await page.reload();
+  await expect(page.getByText("按我的需求分析")).toBeVisible();
+  await nav.getByText("AI 选购").click();
   await page.getByLabel("选购需求").fill("原来的草稿");
   await nav.getByText("社区").click();
   await page.getByText("写分享").click();
-  await page.getByLabel("标题").fill("耳机体验");
-  await page.getByLabel("正文").fill("实测分享");
-  await page.getByText("预览分享").click();
-  await expect(page.getByText("发布 · 规划中")).toBeDisabled();
+  await expect(page.getByRole("dialog")).toContainText("登录");
   await page.getByRole("button", { name: "关闭", exact: true }).click();
   for (const width of [1280, 390, 320]) {
     await page.setViewportSize({ width, height: 820 });
@@ -423,12 +427,16 @@ test("planned features stay separate from real favorites and private decisions",
   await expect(page.locator(".answer")).toContainText("核对甲款");
   await page.getByRole("button", { name: "分享决策" }).click();
   await expect(page.getByLabel("正文")).toHaveValue("");
+  await page.getByText("插入建议结论").click();
+  await expect(page.getByLabel("正文")).toHaveValue(/核对甲款/);
+  await expect(page.getByLabel("内容来源")).toHaveValue("AI 辅助");
   await page.getByRole("button", { name: "关闭", exact: true }).click();
   const nav = page.getByRole("navigation", { name: "主导航" });
   const sid = page.url();
   await page.getByLabel("选购需求").fill("保留这一句");
   await nav.getByText("社区").click();
-  await page.locator(".keep-post").first().click();
+  await page.getByRole("button", { name: "收藏", exact: true }).first().click();
+  await expect(page.getByText("已收藏", { exact: true })).toBeVisible();
   await nav.getByText("我的关注").click();
   await page.getByRole("button", { name: "社区收藏" }).click();
   await expect(page.locator(".post-row")).toHaveCount(1);
@@ -439,4 +447,96 @@ test("planned features stay separate from real favorites and private decisions",
   await nav.getByText("AI 选购").click();
   await expect(page).toHaveURL(sid);
   await expect(page.getByLabel("选购需求")).toHaveValue("保留这一句");
+});
+
+test("publish a saved draft, comment, moderate and withdraw", async ({
+  page,
+  browser,
+}) => {
+  test.skip(!process.env.PB_TEST_PASSWORD);
+  await register(page);
+  await page.goto("/community");
+  await page.getByText("写分享").click();
+  await page.getByLabel("标题").fill("日常通勤怎么挑背包");
+  await page.getByLabel("正文").fill("先试背，再选颜色。");
+  await page.getByText("保存草稿").click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await page.goto("/profile");
+  await page.getByText("继续编辑", { exact: true }).click();
+  await expect(page.getByLabel("正文")).toHaveValue("先试背，再选颜色。");
+  await page.getByText("预览分享").click();
+  await page.getByText("确认发布").click();
+  await expect(page.locator(".reader h1")).toHaveText("日常通勤怎么挑背包");
+  const url = page.url();
+  await page.getByLabel("评论内容").fill("背负系统很重要");
+  await page.getByText("发表评论").click();
+  await expect(page.locator(".comment-entry")).toContainText("背负系统很重要");
+  const admin = await browser.newPage();
+  await admin.goto(new URL("/admin/community", url).href);
+  await admin.getByLabel("账号").fill("tester");
+  await admin.getByLabel("密码").fill(process.env.PB_TEST_PASSWORD!);
+  await admin.getByRole("button", { name: "登录" }).click();
+  const card = admin
+    .locator("details")
+    .filter({ hasText: "日常通勤怎么挑背包" });
+  await card.locator("summary").click();
+  await card.getByLabel("处理理由").fill("需要复核");
+  await card.getByText("下架内容").click();
+  await expect(card).toContainText("已下架");
+  await page.goto("/profile");
+  await page.getByText("申诉", { exact: true }).click();
+  await page.getByLabel("说明理由").fill("自购分享");
+  await page.getByRole("dialog").getByText("提交", { exact: true }).click();
+  await expect(page.getByText(/申诉处理中/)).toBeVisible();
+  await admin.reload();
+  await card.locator("summary").click();
+  await expect(card).toContainText("自购分享");
+  await card.getByLabel("处理理由").fill("通过复核");
+  await card.getByText("恢复公开").click();
+  await expect(card).not.toContainText("已下架");
+  await admin.close();
+  await page.reload();
+  await page
+    .locator(".comment-entry")
+    .filter({ hasText: "日常通勤怎么挑背包" })
+    .getByText("撤回", { exact: true })
+    .click();
+  await page.getByRole("button", { name: "确认撤回" }).click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await page.goto(url);
+  await expect(page.getByText("这篇分享暂时无法访问。")).toBeVisible();
+});
+
+test("PostgreSQL catalog comparison and admin links", async ({ page }) => {
+  test.skip(process.env.PB_TEST_CATALOG !== "1");
+  await register(page);
+  await page.getByLabel("选购需求").fill("对比青禾 2 和方糖 7 两款手机的 256GB 版");
+  await page.getByLabel("发送").click();
+  const table = page.getByRole("table", { name: "商品对比" });
+  await expect(table).toContainText("256 GB");
+  await expect(table).toContainText("夜景抓拍");
+  await expect(table).toContainText("1,995");
+  await expect(page.locator(".answer")).toContainText("建议比较");
+  await expect(page.locator(".needs")).toContainText("手机");
+  await expect(page.locator(".card").first()).not.toContainText("入耳式");
+  await page.locator(".card summary").first().click();
+  await expect(page.locator(".card").first()).toContainText("模拟核验");
+  await expect(page.locator(".card").first()).toContainText("模拟口碑库");
+  await expect(page.locator(".card a[href^=http]")).toHaveCount(0);
+  await page.setViewportSize({width:390,height:844});
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  await page.reload();
+  await expect(table).toContainText("1,995");
+  await page.setViewportSize({width:1366,height:850});
+  await page.goto("/admin/products");
+  await page.getByLabel("账号").fill("tester");
+  await page.getByLabel("密码").fill(process.env.PB_TEST_PASSWORD!);
+  await page.getByRole("button", { name: "登录" }).click();
+  await page.getByLabel("全部品类").selectOption("手机");
+  await page.getByRole("button", { name: "查询" }).click();
+  await page.getByText("demo01-phone-04-s1 · 序光 青禾 2 256GB").click();
+  await expect(page.locator(".biz")).toContainText("5400 mAh");
+  await page.getByText("决策详情").first().click();
+  await expect(page.getByText("研究依据 · 当时快照")).toBeVisible();
+  await expect(page.locator(".biz")).toContainText("demo01");
 });

@@ -1,7 +1,7 @@
 import { ReplyActions, ItemActions } from "./personal";
 import { useState } from "react";
 import { ChevronDown, Check, SlidersHorizontal, Pencil } from "lucide-react";
-import type { Run, Needs, Evidence } from "./types";
+import { attribute, type Run, type Needs, type Evidence } from "./types";
 
 const money = (n: number) => "¥" + (n / 100).toLocaleString("zh-CN");
 export const active = (r: Run) =>
@@ -20,7 +20,7 @@ const labels = {
 };
 type Key = keyof Needs;
 type Edit = (delta: Partial<Needs>) => void;
-const fields = Object.keys(labels) as Key[];
+
 function tag(k: Key, v: Needs[Key]) {
   if (k === "member") return v ? "已有会员" : "不开会员";
   if (k === "no_in_ear") return v ? "非入耳式" : "接受入耳式";
@@ -37,9 +37,13 @@ function Requirements({
   ignore?: () => void;
 }) {
   const [open, toggle] = useState(false);
+  const fields = (Object.keys(labels) as Key[]).filter(
+    (k) => k !== "no_in_ear" || !r.batch || r.category === "耳机",
+  );
   const known = fields.filter((k) => r.needs[k] != null && r.needs[k] !== "");
   const pending = fields.filter((k) => r.pending?.[k] != null);
   if (
+    !r.category &&
     !known.length &&
     !pending.length &&
     !r.cards.length &&
@@ -133,6 +137,7 @@ function Requirements({
       ) : (
         <>
           <div className="tags">
+            {r.category && <span>{r.category}</span>}
             {known.map((k) => (
               <span key={k}>{tag(k, r.needs[k])}</span>
             ))}
@@ -231,6 +236,15 @@ export default function Result({
         <span className={active(r) ? "dot pulse" : "dot"} />
         {r.progress}
       </div>
+      {r.article && (
+        <small>
+          本轮引用 ·{" "}
+          <a href={"/community?post=" + encodeURIComponent(r.article.id)}>
+            查看社区原文
+          </a>
+          （提交时为第 {r.article.version} 版）
+        </small>
+      )}
       <Requirements r={r} edit={edit} ignore={ignore} />
       {(r.question || r.result) && (
         <div className="answer">
@@ -263,7 +277,7 @@ export default function Result({
             <b>
               {c.name}
               <small>
-                {c.in_ear ? "入耳式" : "非入耳式"} ·{" "}
+                {c.category || (c.in_ear ? "入耳式" : "非入耳式")} ·{" "}
                 {c.offers[0]?.day || "待核实"}
               </small>
             </b>
@@ -271,11 +285,18 @@ export default function Result({
             <strong>{c.total == null ? "待核实" : money(c.total)}</strong>
             <ChevronDown size={15} />
           </summary>
+          {c.attrs && (
+            <div className="item">
+              {Object.entries(c.attrs).map(([k,v]) =>
+                k.split("_")[0] + " " + attribute(k,v)
+              ).join(" · ")}
+            </div>
+          )}
           {source && <ItemActions mid={source} card={c} />}
           {c.offers.map((o) => (
             <div className="item" id={target(o.id)} tabIndex={-1} key={o.id}>
               <b>
-                {o.platform} · {o.seller}
+                {o.platform} · {o.seller}{o.member_only && " · 会员专享"}
               </b>
               　{money(o.price)} + 运费 {money(o.ship)}
               {o.member_discount > 0 &&
@@ -325,6 +346,14 @@ export default function Result({
                   </td>
                 ))}
               </tr>
+              {[...new Set(columns.flatMap((c) => Object.keys(c.attrs || {})))].map((key) => (
+                <tr key={key}>
+                  <th>{key.split("_")[0]}</th>
+                  {columns.map((c) => (
+                    <td key={c.spec}>{attribute(key, c.attrs?.[key])}</td>
+                  ))}
+                </tr>
+              ))}
               {compare.rows.map((row) => (
                 <tr key={row.scene}>
                   <th>{row.scene}</th>

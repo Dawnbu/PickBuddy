@@ -7,7 +7,7 @@ from typing import Annotated, Literal, get_args
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 
-from . import admin, auth
+from . import admin, auth, local_catalog
 from . import diagnostics as diag
 from . import shopping as shop
 from . import store as db
@@ -185,7 +185,7 @@ def decision(rid: str, session: auth.Admin):
     for key, e in r["evidence"].items():
         item = diag.pick(
             e,
-            "spec name in_ear platform title seller price ship total member_discount applied_discount day valid_until over scene source kind date commercial origin",
+            "spec name in_ear category attrs member_only platform title seller price ship total member_discount applied_discount day valid_until over scene source kind date commercial origin",
         )
         records.append(
             {
@@ -210,23 +210,29 @@ def decision(rid: str, session: auth.Admin):
             )
         ),
         "scenario": r.get("scenario"),
+        "batch": r.get("catalog", {}).get("batch"),
         "difference": r["result"].get("difference"),
         "evidence": records,
         "sources": admin.detail(rid)["evidence"],
     }
 
 
-def product_names():
-    return {spec: diag.clean(p["name"]) for spec, p in shop.products.items()}
+def directory():
+    data = local_catalog.read()
+    return data if data["products"] else shop.catalog
 
 
-def catalog_rows(kind):
+def product_names(data=None):
+    return {p["spec"]: diag.clean(p["name"]) for p in (data or directory())["products"]}
+
+
+def catalog_rows(kind, data):
     if kind == "sources":
         rows = []
         for group, field in (("offers", "platform"), ("reviews", "source")):
-            counts = Counter(e[field] for e in shop.catalog[group])
+            counts = Counter(e[field] for e in data[group])
             for source, count in counts.items():
-                specs = {e["spec"] for e in shop.catalog[group] if e[field] == source}
+                specs = {e["spec"] for e in data[group] if e[field] == source}
                 rows.append(
                     {
                         "group": group,
@@ -236,18 +242,21 @@ def catalog_rows(kind):
                     }
                 )
         return rows
+    categories = {p["spec"]: p.get("category", "耳机") for p in data["products"]}
     fields = {
-        "products": "spec name in_ear",
-        "offers": "id spec platform seller title price ship member_discount stock valid_until",
+        "products": "spec name in_ear attrs tier",
+        "offers": "active member_only id spec platform seller title price ship member_discount stock valid_until",
         "reviews": "id spec scene excerpt kind origin source author date commercial",
     }
     rows = []
-    for e in shop.catalog[kind]:
+    for e in data[kind]:
         row = diag.clean(diag.pick(e, fields[kind]))
+        if data is not shop.catalog:
+            row.update(category=categories[e["spec"]], batch=local_catalog.BATCH)
         if kind == "products":
             row["id"] = row["spec"]
             for group in ("offers", "reviews"):
-                row[group] = sum(x["spec"] == row["spec"] for x in shop.catalog[group])
+                row[group] = sum(x["spec"] == row["spec"] for x in data[group])
         rows.append(row)
     return rows
 
@@ -275,18 +284,22 @@ def catalog(
     q: str = Query("", max_length=120),
     spec: str = "",
     source: str = "",
+    category: str = "",
     flag: Literal[
         "stock", "unavailable", "commercial", "repost", "in_ear", "open", "discount"
     ]
     | None = None,
 ):
-    names = product_names()
-    rows = catalog_rows(kind)
+    data = directory()
+    names = product_names(data)
+    rows = catalog_rows(kind, data)
     history = studies() if kind != "sources" else []
     items = []
     for row in rows:
         if (
-            spec
+            category
+            and row.get("category") != category
+            or spec
             and row.get("spec") != spec
             or source
             and row.get("source", row.get("platform")) != source
@@ -308,7 +321,7 @@ def catalog(
                 "repost": row.get("kind") == "转载",
                 "in_ear": row.get("in_ear"),
                 "open": row.get("in_ear") is False,
-                "discount": row.get("member_discount"),
+                "discount": row.get("member_discount") or row.get("member_only"),
             }[flag]
         ):
             continue
@@ -336,19 +349,20 @@ def catalog_item(
     paginate: Paginate,
     relation: Literal["cited", "recommended"] | None = None,
 ):
-    record = next((r for r in catalog_rows(kind) if r["id"] == key), None)
+    data = directory() if key.startswith(("demo", "Odemo", "Rdemo")) else shop.catalog
+    record = next((r for r in catalog_rows(kind, data) if r["id"] == key), None)
     if not record:
         raise db.Missing()
     matches = list(usage(kind, key, studies()))
     related = [
         r["id"]
-        for r in catalog_rows("reviews")
+        for r in catalog_rows("reviews", data)
         if r["origin"] == record.get("origin") and r["id"] != key
     ]
     return {
         **paginate([m for m in matches if not relation or m[relation]]),
         "record": record,
-        "products": product_names(),
+        "products": product_names(data),
         "related": related,
         "retrieved": len(matches),
         "cited": sum(m["cited"] for m in matches),
@@ -358,6 +372,7 @@ def catalog_item(
 
 @router.get("/dashboard")
 def dashboard():
+    data = directory()
     today = datetime.now(CST).date()
     dates = [today - timedelta(days=i) for i in reversed(range(7))]
     rows = [s for s in session_rows() if not s["owner_id"] or s["version"]]
@@ -378,7 +393,7 @@ def dashboard():
         )[0]["total"],
         "decisions": sum(r["decisions"] for r in rows),
         "runs": sum(r["runs"] for r in rows),
-        **{k: len(shop.catalog[k]) for k in ("products", "offers", "reviews")},
+        **{k: len(data[k]) for k in ("products", "offers", "reviews")},
         "daily": [{"day": d.isoformat(), "count": daily[d]} for d in dates],
         "recent": rows[:5],
         "errors": admin.errors({"start": 0, "end": float("inf")})[:4],

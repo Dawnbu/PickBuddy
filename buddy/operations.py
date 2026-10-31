@@ -36,7 +36,7 @@ def audit(
         {
             "actor": actor,
             "action": action,
-            "target": diagnostics.clean(target),
+            "target": diagnostics.clean_identifier(target),
             "code": code,
             "reason": diagnostics.clean(reason),
             "scope": diagnostics.clean(scope),

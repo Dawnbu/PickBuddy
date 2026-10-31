@@ -6,6 +6,7 @@ import secrets
 import shutil
 import socket
 import subprocess
+import sys
 from threading import Thread
 
 import uvicorn
@@ -57,9 +58,18 @@ def main():
         ARK_API_KEY="",
         SCENARIO="base",
     )
+    catalog = "--catalog" in sys.argv
     api.runtime = Runtime(shop, browser_model)
     with temporary_database(), socket.socket() as sock:
-        asyncio.run(seed())
+        if catalog:
+            from test_multicategory import agent
+
+            from buddy import seed_catalog
+
+            seed_catalog.seed()
+            api.runtime = Runtime(shop, agent)
+        else:
+            asyncio.run(seed())
         sock.bind(("127.0.0.1", 0))
         port = sock.getsockname()[1]
         server = uvicorn.Server(uvicorn.Config(api.app, log_level="warning"))
@@ -70,10 +80,19 @@ def main():
                 os.environ,
                 APP_URL=f"http://127.0.0.1:{port}",
                 LIVE_MODEL="0",
+                PB_TEST_CATALOG="1" if catalog else "0",
                 PB_TEST_PASSWORD=password,
             )
             subprocess.run(
-                [shutil.which("npm"), "test", "--prefix", "web"], check=True, env=env
+                [
+                    shutil.which("npm"),
+                    "test",
+                    "--prefix",
+                    "web",
+                    *(["--", "--grep", "PostgreSQL"] if catalog else []),
+                ],
+                check=True,
+                env=env,
             )
         finally:
             server.should_exit = True

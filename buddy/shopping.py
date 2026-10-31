@@ -3,9 +3,14 @@
 import json
 import re
 from pathlib import Path
-from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
+
+from . import local_catalog as local
+
+MARKER = re.compile(
+    r"(?<![A-Za-z0-9])(?:[PRO]demo\d+-[a-z]+-\d+-s\d+(?:-[qr]\d+)?|[OR]\d+|P(?:A2?|B|C))(?![A-Za-z0-9])"
+)
 
 catalog = json.loads(
     Path(__file__).with_name("catalog.json").read_text(encoding="utf8")
@@ -37,9 +42,7 @@ class Needs(BaseModel):
 
 class Args(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    specs: list[Literal["A", "B", "A2", "C"]] = Field(
-        default_factory=list, max_length=4
-    )
+    specs: list[str] = Field(default_factory=list, max_length=4)
     ids: list[str] = Field(default_factory=list, max_length=15)
     query: str = Field("", max_length=150)
 
@@ -75,6 +78,8 @@ LABELS = {
 
 
 def outside_catalog(r):
+    if r.get("catalog"):
+        return r["catalog"]["unsupported"]
     text = r["input"]
     return not re.search("耳机|耳麦|耳塞|入耳|头戴", text) and bool(
         re.search(
@@ -85,7 +90,7 @@ def outside_catalog(r):
 
 
 def title(message):
-    category = "耳机" if re.search("耳机|耳麦|耳塞", message) else ""
+    category = local.category_of(message)
     for key in ("通勤", "户外", "久戴", "通话", "降噪", "开会", "游戏", "运动", "眼镜"):
         if key in message:
             return key + category + "选购"
@@ -108,9 +113,13 @@ def describe(changes):
 def explicit(message):
     changes = {}
     prices = re.findall(
-        r"(?:预算(?:降到|改为|调整为|是|降至|改成|改到|为|上限|提高到)?|最多(?:只能)?花|不超过)\s*[¥￥]?\s*(\d{1,8})(?![\d.])",
+        r"(?:预算(?:降到|改为|调整为|是|降至|改成|改到|为|上限|提高到)?|最多(?:只能)?花|不超过)\s*[¥￥]?\s*(\d{1,8})(?![\d.]|\s*(?:[a-zA-Z]|毫米|厘米|英寸|克|斤|寸|小时))",
         message,
     )
+    if not prices:
+        prices = re.findall(
+            r"(?<![\d.])(\d{2,7})\s*元\s*(?:以内|以下|左右|预算|内)", message
+        )
     if prices and int(prices[-1]) <= 10000000:
         changes["budget"] = int(prices[-1])
     elif re.search("不限预算|预算不限|取消预算|去掉预算", message):
@@ -213,6 +222,14 @@ def merge_needs(r, changes):
 def tool_args(r, t, tool, params):
     """Open-ended discovery starts from the user's scene, not guessed model IDs."""
     args = Args.model_validate(params)
+    if r.get("catalog"):
+        if (
+            tool in ("search_products", "search_reviews")
+            and t["batch"] == 1
+            and not t.get("calls")
+        ):
+            args.specs = []
+        return args.model_dump(exclude_defaults=True)
     if (
         tool in {"search_reviews", "search_products"}
         and r["mode"] == "full"
@@ -243,6 +260,10 @@ def tool_args(r, t, tool, params):
 
 def execute(tool, params, r):
     args = Args.model_validate(params)
+    if r.get("catalog"):
+        return local.execute(tool, args, r)
+    if not set(args.specs) <= products.keys():
+        raise ValueError("无效规格")
     specs = args.specs or list(products)
     n = r["needs"]
     if tool in ("search_products", "get_product_detail"):
@@ -349,9 +370,10 @@ def cards(r):
         s = e["spec"]
         if e["id"].startswith("R"):
             continue
-        item = by_spec.setdefault(
-            s, dict(**products[s], offers=[], total=None, reason="")
-        )
+        if s not in by_spec:
+            product = e.get("product", e) if r.get("catalog") else products[s]
+            by_spec[s] = dict(product, offers=[], total=None, reason="")
+        item = by_spec[s]
         if "total" in e:
             item["offers"].append(e)
     for item in by_spec.values():
@@ -359,6 +381,10 @@ def cards(r):
         item["total"] = price
         if item["in_ear"] and n["no_in_ear"]:
             item["reason"] = "入耳式"
+        elif r.get("catalog") and not local.matches(
+            item, r["catalog"]["query"] + " " + (n.get("required") or "")
+        ):
+            item["reason"] = "规格与要求不符"
         elif price is None:
             item["reason"] = "报价待核实"
         elif n["budget"] is not None and price > 100 * n["budget"]:
@@ -368,6 +394,22 @@ def cards(r):
 
 def context(r, t):
     shared = {"需求": r["needs"], "任务": t["goal"], "已执行": t["observations"][-8:]}
+    if r.get("catalog"):
+        shared["品类"] = r["catalog"]["category"]
+        shared["指定型号"] = r["catalog"]["models"]
+        shared["模拟时点"] = r["catalog"]["as_of"]
+        shared["已执行"] = [
+            {
+                **obs,
+                "result": [
+                    {k: v for k, v in row.items() if k != "product"}
+                    for row in obs["result"]
+                ],
+            }
+            if "result" in obs
+            else obs
+            for obs in shared["已执行"]
+        ]
     if t["role"] == ROOT:
         if r.get("memory_used"):
             shared["适用偏好"] = r["memory_used"]
@@ -378,7 +420,7 @@ def context(r, t):
                 {
                     k: v
                     for k, v in item.items()
-                    if k not in {"source_run", "task_id", "call_id"}
+                    if k not in {"source_run", "task_id", "call_id", "product"}
                 }
                 for item in r["evidence"].values()
             ],
@@ -398,7 +440,11 @@ def context(r, t):
                 {
                     "规格": c["spec"],
                     "名称": c["name"],
-                    "佩戴": "入耳式" if c["in_ear"] else "非入耳式",
+                    **(
+                        {"属性": c["attrs"]}
+                        if "attrs" in c
+                        else {"佩戴": "入耳式" if c["in_ear"] else "非入耳式"}
+                    ),
                     "到手价分": c["total"],
                     "筛选": c["reason"] or "符合",
                     "报价编号": [o["id"] for o in c["offers"]],
@@ -412,7 +458,9 @@ def context(r, t):
     return shared
 
 
-def instruction(role):
+def instruction(role, run=None):
+    if run and run.get("catalog"):
+        return local.instruction(role)
     common = (
         """你是 PickBuddy 的 """
         + role
@@ -462,6 +510,20 @@ def missing_jobs(r, remaining):
     quoted = {x["spec"] for x in items if "total" in x}
     reviewed = {x["spec"] for x in items if "excerpt" in x and not x.get("commercial")}
     need_prices = reviewed - quoted
+    if r.get("catalog"):
+        need_prices.update(
+            e["spec"]
+            for e in items
+            if e["id"].startswith("P") and e["spec"] not in quoted
+        )
+        return (
+            {
+                PRODUCT: "调用 calculate_offers 核价，specs="
+                + json.dumps(sorted(need_prices)[:4])
+            }
+            if need_prices
+            else {}
+        )
     need_fit = set()
     for spec in quoted:
         name = products[spec]["name"].replace("款", "")
@@ -498,20 +560,43 @@ def delegate(r, a):
         raise ValueError("委派对象无效")
     if not r["batches"]:
         scene = r["needs"]["scene"]
+        if r.get("catalog"):
+            category = a.needs.pop("category", None)
+            # Some compatible models emit one string per requirement.
+            for field in ("required", "priority", "flexible", "scene"):
+                parts = a.needs.get(field)
+                if isinstance(parts, list) and all(isinstance(s, str) for s in parts):
+                    a.needs[field] = "、".join(parts)
+            if not r["catalog"]["category"]:
+                if category not in local.ALIASES:
+                    raise ValueError("需要先确认品类")
+                r["catalog"]["category"] = category
         merge_needs(r, a.needs)
         if r["needs"]["scene"] != scene and a.mode != "product":
             r["cache"] = {k: v for k, v in r["cache"].items() if not k.startswith("R")}
-        if r.get("previous") and r.get("delta", {}).get("changes", {}).keys() & {
+        if (
+            not r.get("catalog")
+            and r.get("previous")
+            and r.get("delta", {}).get("changes", {}).keys()
+            & {
+                "budget",
+                "member",
+                "no_in_ear",
+            }
+        ):
+            jobs = {PRODUCT: "对所有规格重新核价并核对预算和资格"}
+            a.mode = "product"
+        if r.get("catalog") and r["delta"]["changes"].keys() & {
             "budget",
             "member",
             "no_in_ear",
+            "required",
         }:
-            jobs = {PRODUCT: "对所有规格重新核价并核对预算和资格"}
-            a.mode = "product"
+            a.mode = "full"
         r["mode"] = a.mode
         if a.mode == "full":
             jobs.setdefault(PRODUCT, "按需求检索并对所有候选核价")
-            jobs.setdefault(REVIEW, "按需求查找相关场景的实测和佩戴反馈")
+            jobs.setdefault(REVIEW, "按需求查找相关场景的实测和使用反馈")
         if a.mode == "product":
             r["evidence"].update(
                 {k: v for k, v in r["cache"].items() if k.startswith("R")}
@@ -597,9 +682,7 @@ def finish(r, a):
     ):
         raise ValueError("修改条件后须重新核价")
     # Some providers put citation markers in prose instead of the refs array.
-    markers = re.findall(
-        r"(?<![A-Za-z0-9])(?:[OR]\d+|P(?:A2?|B|C))(?![A-Za-z0-9])", a.text
-    )
+    markers = MARKER.findall(a.text)
     a.refs = list(dict.fromkeys(a.refs + markers))
     if not r["batches"] and a.refs:
         r["evidence"].update(r["cache"])
@@ -608,7 +691,7 @@ def finish(r, a):
     if r["evidence"] and not a.refs and not r["gaps"]:
         raise ValueError("研究结论缺少依据")
     for card in cards(r):
-        if not card["in_ear"] and re.search(
+        if card["in_ear"] is False and re.search(
             re.escape(card["name"].replace("款", ""))
             + r"[^。，；！？]{0,12}(?:为|是|属于|采用)入耳",
             a.text.replace("款", ""),

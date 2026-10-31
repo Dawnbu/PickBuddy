@@ -1,4 +1,13 @@
+export type Attributes = Record<string, string | number | boolean>;
+export function attribute(key: string, value: Attributes[string] | undefined) {
+  if (value == null) return "未知";
+  if (typeof value === "boolean") return value ? "支持" : "不支持";
+  const unit = key.split("_")[1];
+  return unit ? value + " " + unit : String(value);
+}
+
 export type Offer = {
+  member_only?: boolean;
   id: string;
   platform: string;
   title: string;
@@ -37,6 +46,7 @@ export type Needs = {
   required: string | null;
 };
 export type Run = {
+  article?: { id: string; version: number } | null;
   memory_used?: string[];
   ignore_memory?: boolean;
   decision_hint?: { outcome: string; reason: string } | null;
@@ -45,6 +55,8 @@ export type Run = {
     specs: string[];
     rows: { scene: string; refs: string[][] }[];
   } | null;
+  category?: string;
+  batch?: string;
   run_id: string;
   session_id: string;
   version: number;
@@ -65,7 +77,9 @@ export type Run = {
   cards: {
     spec: string;
     name: string;
-    in_ear: boolean;
+    in_ear: boolean | null;
+    category?: string;
+    attrs?: Attributes;
     product_ref?: string;
     offers: Offer[];
     reason: string;

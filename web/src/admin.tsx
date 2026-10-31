@@ -175,6 +175,7 @@ const nav = [
   { href: "/admin/users", icon: Users, label: "账号管理" },
   { href: "/admin/decisions", icon: ClipboardList, label: "选购决策" },
   { href: "/admin/feedback", icon: MessageSquareText, label: "用户反馈" },
+  { href: "/admin/community", icon: MessagesSquare, label: "社区审核" },
   { href: "/admin/tickets", icon: ListChecks, label: "工单中心" },
   { href: "/admin/products", icon: Package, label: "商品规格" },
   { href: "/admin/offers", icon: Tags, label: "商家报价" },
@@ -263,7 +264,10 @@ export default function Admin() {
       </div>
     );
   const permitted = (href: string) =>
-    user.role === "owner" || !["/admin/staff", "/admin/audit"].includes(href);
+    user.role === "owner" ||
+    (href === "/admin/community"
+      ? user.role === "reviewer"
+      : !["/admin/staff", "/admin/audit"].includes(href));
   const trace = path.startsWith("/admin/runs/");
   function remember(e: React.MouseEvent) {
     const anchor = (e.target as HTMLElement).closest("a");
@@ -338,6 +342,8 @@ export default function Admin() {
             {error && <p role="alert">{error}</p>}
             {!permitted(path) ? (
               <p>当前账号无权访问此页面</p>
+            ) : path === "/admin/community" ? (
+              <CommunityReview />
             ) : trace ? (
               <Trace
                 rid={path.split("/").at(-1)!}
@@ -894,5 +900,145 @@ function Report() {
         )
       )}
     </>
+  );
+}
+
+type ReviewEntry = {
+  id: string;
+  version: number;
+  author: string;
+  status: string;
+  reason: string;
+  parent_id?: string;
+  content: {
+    type: string;
+    title?: string;
+    body: string;
+    relation?: string;
+    source?: string;
+    citation?: string;
+  };
+  cases: { kind: string; reason: string }[];
+};
+function CommunityReview() {
+  const [entries, set] = useState<ReviewEntry[]>([]),
+    [error, warn] = useState(""),
+    [busy, wait] = useState(false),
+    [filter, show] = useState("全部");
+  const [notice, say] = useState("");
+  async function load() {
+    try {
+      set(await api<ReviewEntry[]>("/community"));
+      warn("");
+    } catch (e) {
+      warn((e as Error).message);
+    }
+  }
+  useEffect(() => {
+    void load();
+  }, []);
+  async function review(e: FormEvent<HTMLFormElement>, item: ReviewEntry) {
+    e.preventDefault();
+    const form = new FormData(e.currentTarget);
+    const action = (e.nativeEvent as SubmitEvent).submitter?.getAttribute(
+      "value",
+    );
+    if (!action) return;
+    wait(true);
+    say("");
+    try {
+      await api("/community", {
+        id: item.id,
+        version: item.version,
+        action,
+        reason: form.get("reason"),
+      });
+      say("已处理并记录审计日志");
+      await load();
+    } catch (err) {
+      warn((err as Error).message);
+    } finally {
+      wait(false);
+    }
+  }
+  const visible = entries.filter(
+    (x) =>
+      filter === "全部" ||
+      (filter === "待处理" ? x.cases.length > 0 : x.status === "removed"),
+  );
+  return (
+    <div className="community-review">
+      <div className="row">
+        <h1>社区审核</h1>
+        <button onClick={load}>刷新</button>
+      </div>
+      <div className="share-actions">
+        {["全部", "待处理", "已下架"].map((k) => (
+          <button key={k} aria-pressed={filter === k} onClick={() => show(k)}>
+            {k}{" "}
+            {k === "待处理" ? entries.filter((x) => x.cases.length).length : ""}
+          </button>
+        ))}
+      </div>
+      {error && <p role="alert">{error}</p>}
+      {notice && <p role="status">{notice}</p>}
+      {!visible.length && <p>暂无相关内容</p>}
+      {visible.map((x) => (
+        <details
+          className="panel"
+          key={x.id + "-" + x.version + "-" + x.cases.length}
+        >
+          <summary>
+            {x.cases.length > 0 && <b>待处理 · {x.cases.length}　</b>}
+            {x.status === "removed" && "已下架 · "}
+            {x.content.type}　{x.content.title || x.content.body.slice(0, 60)}　
+            <small>{x.author}</small>
+          </summary>
+          <small>
+            {x.id} · 第 {x.version} 版　{x.content.source}　{x.content.relation}
+            　{x.content.citation}
+          </small>
+          {x.parent_id && (
+            <p>
+              <a
+                href={"/community?post=" + encodeURIComponent(x.parent_id)}
+                target="_blank"
+                rel="noreferrer"
+              >
+                查看所属文章
+              </a>
+            </p>
+          )}
+          <p className="draft-label">{x.content.body}</p>
+          {x.reason && <p>上次处置 · {x.reason}</p>}
+          {x.cases.map((c, i) => (
+            <p key={i}>
+              <b>{c.kind === "report" ? "举报" : "申诉"} · </b>
+              {c.reason}
+            </p>
+          ))}
+          <form className="share-actions" onSubmit={(e) => review(e, x)}>
+            <input
+              name="reason"
+              required
+              maxLength={500}
+              aria-label="处理理由"
+              placeholder="填写处理理由，作者可能看到这段说明"
+            />
+            {x.cases.length > 0 && (
+              <button disabled={busy} value="dismiss">
+                {x.status === "removed" ? "维持下架" : "驳回举报"}
+              </button>
+            )}
+            <button
+              disabled={busy}
+              value={x.status === "removed" ? "restore" : "remove"}
+            >
+              {x.status === "removed" ? "恢复公开" : "下架内容"}
+            </button>
+          </form>
+        </details>
+      ))}
+    </div>
   );
 }
