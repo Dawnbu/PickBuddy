@@ -1,5 +1,6 @@
 import { ReplyActions, ItemActions } from "./personal";
 import { useState } from "react";
+import { Citation } from "./share";
 import { ChevronDown, Check, SlidersHorizontal, Pencil } from "lucide-react";
 import { attribute, type Run, type Needs, type Evidence } from "./types";
 
@@ -218,9 +219,9 @@ export default function Result({
     return (
       <div className="item" id={target(e.id)} tabIndex={-1} key={e.id}>
         <b>
-          {e.scene} · {e.commercial ? "付费合作" : e.kind}
+          {e.scene} · {e.commercial ? "商业合作" : e.kind}
         </b>
-        <p>{e.excerpt}</p>
+        {e.citation ? <Citation run={r.run_id} id={e.citation} /> : <p>{e.excerpt}</p>}
         <small>
           〔{e.id}〕{e.source} · {e.author} · {e.date}
           {e.repost_count ? " · 已合并转载 " + e.repost_count + " 条" : ""}
@@ -278,11 +279,11 @@ export default function Result({
               {c.name}
               <small>
                 {c.category || (c.in_ear ? "入耳式" : "非入耳式")} ·{" "}
-                {c.offers[0]?.day || "待核实"}
+                {c.checked_on ? "厂商资料 · " + c.checked_on : c.offers[0]?.day || "待核实"}
               </small>
             </b>
             <span className="reason">{c.reason}</span>
-            <strong>{c.total == null ? "待核实" : money(c.total)}</strong>
+            <strong>{c.total == null ? (c.source_url ? "—" : "待核实") : money(c.total)}</strong>
             <ChevronDown size={15} />
           </summary>
           {c.attrs && (
@@ -291,6 +292,9 @@ export default function Result({
                 k.split("_")[0] + " " + attribute(k,v)
               ).join(" · ")}
             </div>
+          )}
+          {c.source_url && (
+            <a href={c.source_url} className="accent" target="_blank" rel="noreferrer">查看厂商资料</a>
           )}
           {source && <ItemActions mid={source} card={c} />}
           {c.offers.map((o) => (

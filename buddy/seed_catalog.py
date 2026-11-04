@@ -143,7 +143,10 @@ def generate():
 
 
 def seed():
-    tables = generate()
+    return insert_batch(BATCH, generate())
+
+
+def insert_batch(batch, tables):
     added = {}
     with store.engine.begin() as conn:
         for table, rows in tables.items():
@@ -162,7 +165,7 @@ def seed():
             added[table] = conn.execute(stmt, values).rowcount
             stored = conn.execute(
                 text(f"SELECT {names} FROM {table} WHERE id LIKE :prefix"),
-                {"prefix": BATCH + "-%"},
+                {"prefix": batch + "-%"},
             ).mappings()
             by_id = {r["id"]: dict(r) for r in stored}
             for row in rows:

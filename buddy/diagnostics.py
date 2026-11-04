@@ -49,7 +49,14 @@ def clean_identifier(value):
 
 def clean(value):
     if isinstance(value, str):
-        for key in ("ARK_API_KEY", "PG_PASSWORD", "ADMIN_PASSWORD_HASH"):
+        for key in (
+            "RAG_JUDGE_KEY",
+            "ARK_API_KEY",
+            "VIKING_ACCESS_KEY",
+            "VIKING_SECRET_KEY",
+            "PG_PASSWORD",
+            "ADMIN_PASSWORD_HASH",
+        ):
             secret = os.getenv(key)
             if secret:
                 value = value.replace(secret, MASK)

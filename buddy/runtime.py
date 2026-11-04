@@ -274,7 +274,7 @@ class Runtime:
         if tid == "root" and domain.outside_catalog(r):
             action = Action(
                 action="FINISH",
-                text="目前提供耳机、手机、笔记本、平板、相机和扫地机器人的模拟资料，暂时无法核实这个品类。"
+                text="目前提供耳机、手机、笔记本、平板、相机和扫地机器人的本地资料，暂时无法核实这个品类。"
                 if r.get("catalog")
                 else "目前仅提供耳机模拟商品和口碑，暂时无法核实这个品类的价格与使用体验。",
             )
@@ -284,6 +284,10 @@ class Runtime:
         if tid == "root" and "memory_epoch" in r:
             instructions += memory_agent.INSTRUCTION
         context = domain.context(r, t)
+        if any("kb" in x for x in r["evidence"].values()):
+            from .knowledge import hydrate
+
+            hydrate(context)
         if tid == "root" and r.get("article"):
             from .community import reference
 
@@ -471,6 +475,7 @@ class Runtime:
             tool=a.tool,
             call=call,
             ids=[e["id"] for e in items],
+            **({"retrieval": r["_retrieval"]} if "_retrieval" in r else {}),
         )
 
     async def join(self, rid, r, t):

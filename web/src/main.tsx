@@ -53,7 +53,7 @@ const examples = [
   {
     icon: Scale,
     title: "两款对比",
-    text: "帮我对比青禾 2 和方糖 7 两款手机的 256GB 版，看看实际到手价、使用体验和主要差异，贵的那款值得加钱吗？",
+    text: "帮我对比 Pixel 7 和 Pixel 7 Pro 两款手机的屏幕和重量，哪一款更适合单手使用？",
   },
   {
     icon: RefreshCw,
@@ -552,7 +552,7 @@ function App() {
           {page !== "community" && (
             <span className="badge">
               <FlaskConical size={14} />
-              模拟数据
+              本地目录
             </span>
           )}
         </div>
@@ -1089,7 +1089,7 @@ function Chat({
         </div>
         {current && (
           <small className="privacy">
-            商品与口碑均为模拟数据 · 需求由云端模型处理
+            {current.batch === "real01" ? "厂商资料不含实时报价" : "商品与口碑均为模拟数据"} · 需求由云端模型处理
           </small>
         )}
       </section>
@@ -1111,7 +1111,7 @@ function Chat({
             ))}
           </div>
           <small className="privacy">
-            需求将发送至云端模型，请勿输入隐私信息。商品与口碑仅供演示。
+            需求将发送至云端模型，请勿输入隐私信息。本地资料仅供参考。
           </small>
         </>
       )}

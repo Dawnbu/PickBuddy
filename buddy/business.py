@@ -243,8 +243,9 @@ def catalog_rows(kind, data):
                 )
         return rows
     categories = {p["spec"]: p.get("category", "耳机") for p in data["products"]}
+    batches = {p["spec"]: p.get("batch") for p in data["products"]}
     fields = {
-        "products": "spec name in_ear attrs tier",
+        "products": "spec name in_ear attrs tier source_url locator checked_on",
         "offers": "active member_only id spec platform seller title price ship member_discount stock valid_until",
         "reviews": "id spec scene excerpt kind origin source author date commercial",
     }
@@ -252,7 +253,7 @@ def catalog_rows(kind, data):
     for e in data[kind]:
         row = diag.clean(diag.pick(e, fields[kind]))
         if data is not shop.catalog:
-            row.update(category=categories[e["spec"]], batch=local_catalog.BATCH)
+            row.update(category=categories[e["spec"]], batch=batches[e["spec"]])
         if kind == "products":
             row["id"] = row["spec"]
             for group in ("offers", "reviews"):
@@ -349,7 +350,14 @@ def catalog_item(
     paginate: Paginate,
     relation: Literal["cited", "recommended"] | None = None,
 ):
-    data = directory() if key.startswith(("demo", "Odemo", "Rdemo")) else shop.catalog
+    batch = key.removeprefix("O").removeprefix("R").split("-")[0]
+    data = (
+        local_catalog.read(
+            {"batch": batch, "category": "", "as_of": local_catalog.AS_OF}
+        )
+        if batch in (local_catalog.BATCH, local_catalog.REAL)
+        else shop.catalog
+    )
     record = next((r for r in catalog_rows(kind, data) if r["id"] == key), None)
     if not record:
         raise db.Missing()

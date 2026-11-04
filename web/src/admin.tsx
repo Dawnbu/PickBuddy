@@ -37,6 +37,7 @@ import {
 import { Brand } from "./main";
 import Trace from "./trace";
 import Business from "./business";
+import { Knowledge, Evaluations } from "./knowledge";
 import "./admin.css";
 import "./business.css";
 
@@ -181,6 +182,8 @@ const nav = [
   { href: "/admin/offers", icon: Tags, label: "商家报价" },
   { href: "/admin/reviews", icon: BookOpen, label: "口碑内容" },
   { href: "/admin/sources", icon: DatabaseZap, label: "数据来源" },
+  { href: "/admin/knowledge", icon: BookOpen, label: "知识库", group: "知识与评测" },
+  { href: "/admin/evaluations", icon: ListChecks, label: "RAG 评测" },
   {
     href: "/admin/runtime",
     icon: Gauge,
@@ -342,6 +345,10 @@ export default function Admin() {
             {error && <p role="alert">{error}</p>}
             {!permitted(path) ? (
               <p>当前账号无权访问此页面</p>
+            ) : path === "/admin/knowledge" ? (
+              <Knowledge />
+            ) : path === "/admin/evaluations" ? (
+              <Evaluations />
             ) : path === "/admin/community" ? (
               <CommunityReview />
             ) : trace ? (

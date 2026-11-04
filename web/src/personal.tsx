@@ -1,3 +1,4 @@
+import { ShareKnowledge } from "./share";
 import Memory from "./memory";
 import { SavedPosts, Tracking, ShareDecision, Planned } from "./community";
 import {
@@ -638,7 +639,7 @@ export function Saved() {
           {filter === "product" ? (
             <>
               <h3>{x.item.name}</h3>
-              <small>{x.item.category || (x.item.in_ear ? "入耳式" : "非入耳式")} · 模拟商品</small>
+              <small>{x.item.category || (x.item.in_ear ? "入耳式" : "非入耳式")} · 商品资料</small>
             </>
           ) : (
             <>
@@ -711,6 +712,7 @@ export function Library() {
         <ShoppingBag size={19} />
         我的消费
       </h3>
+      <ShareKnowledge />
       <div className="record-tabs">
         {(Object.keys(tabs) as Tab[]).map((k) => (
           <button

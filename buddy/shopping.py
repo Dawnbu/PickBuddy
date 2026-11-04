@@ -11,6 +11,7 @@ from . import local_catalog as local
 MARKER = re.compile(
     r"(?<![A-Za-z0-9])(?:[PRO]demo\d+-[a-z]+-\d+-s\d+(?:-[qr]\d+)?|[OR]\d+|P(?:A2?|B|C))(?![A-Za-z0-9])"
 )
+REAL_MARKER = re.compile(r"Preal01-[a-z0-9-]+|Rkb[0-9]+")
 
 catalog = json.loads(
     Path(__file__).with_name("catalog.json").read_text(encoding="utf8")
@@ -48,6 +49,8 @@ class Args(BaseModel):
 
 
 def initial(old, scenario):
+    if old and any("kb" in x for x in old["evidence"].values()):
+        old=dict(old,result=None,cache={},evidence={})
     return {
         "scenario": scenario,
         "needs": dict(old["needs"]) if old else Needs().model_dump(),
@@ -170,6 +173,13 @@ def apply_input(r, msg):
         raise EmptyEdit()
     r["delta"] = {"kind": msg.kind, "text": msg.text, "changes": changes}
     r["locked"] = msg.kind == "edit_needs"
+    if choices := r.get("catalog", {}).get("choices"):
+        question = "你指的是哪一款？" + "、".join(choices)
+        r["tasks"]["root"]["pending"] = (
+            {"action": "FINISH", "text": "还不能确定具体型号，暂不引用口碑或推荐。"}
+            if r.get("skipped")
+            else {"action": "ASK_USER", "text": question}
+        )
     for k, v in changes.items():
         r["needs"][k] = v
         r["sources"][k] = {
@@ -386,7 +396,9 @@ def cards(r):
         ):
             item["reason"] = "规格与要求不符"
         elif price is None:
-            item["reason"] = "报价待核实"
+            item["reason"] = (
+                "暂无报价" if item.get("batch") == local.REAL else "报价待核实"
+            )
         elif n["budget"] is not None and price > 100 * n["budget"]:
             item["reason"] = "超出预算"
     return sorted(by_spec.values(), key=lambda x: (bool(x["reason"]), x["spec"]))
@@ -397,7 +409,7 @@ def context(r, t):
     if r.get("catalog"):
         shared["品类"] = r["catalog"]["category"]
         shared["指定型号"] = r["catalog"]["models"]
-        shared["模拟时点"] = r["catalog"]["as_of"]
+        shared["资料时点"] = r["catalog"]["as_of"]
         shared["已执行"] = [
             {
                 **obs,
@@ -460,7 +472,7 @@ def context(r, t):
 
 def instruction(role, run=None):
     if run and run.get("catalog"):
-        return local.instruction(role)
+        return local.instruction(role, run["catalog"]["batch"])
     common = (
         """你是 PickBuddy 的 """
         + role
@@ -494,6 +506,8 @@ needs只写本轮用户明确说出的新条件，其余省略。scene用途、w
 
 
 def requires_search(r):
+    if r.get("catalog", {}).get("choices"):
+        return False
     # Do not ask the speaker direction again when the far end and environment are explicit.
     return bool(
         re.search("户外|室外", r["input"])
@@ -504,6 +518,8 @@ def requires_search(r):
 
 def missing_jobs(r, remaining):
     """Check only the open first batch, and only when the evidence points to a gap."""
+    if r.get("catalog", {}).get("batch") == local.REAL:
+        return {}
     if r["mode"] != "full" or r["batches"] != 1 or r["gaps"] or remaining <= 0:
         return {}
     items = list(r["evidence"].values())
@@ -682,7 +698,8 @@ def finish(r, a):
     ):
         raise ValueError("修改条件后须重新核价")
     # Some providers put citation markers in prose instead of the refs array.
-    markers = MARKER.findall(a.text)
+    marker = REAL_MARKER if r.get("catalog", {}).get("batch") == local.REAL else MARKER
+    markers = marker.findall(a.text)
     a.refs = list(dict.fromkeys(a.refs + markers))
     if not r["batches"] and a.refs:
         r["evidence"].update(r["cache"])

@@ -22,11 +22,13 @@ from . import (
     community,
     diagnostics,
     history,
+    knowledge,
     memory,
     memory_agent,
     operations,
     personal,
     public,
+    rag_eval,
     shopping,
 )
 from . import store as db
@@ -41,14 +43,16 @@ async def lifespan(app):
     for rid in db.active():
         runtime.launch(rid)
     worker = asyncio.create_task(memory_agent.worker(runtime))
+    kb_worker = asyncio.create_task(knowledge.worker())
+    evaluation_worker = asyncio.create_task(rag_eval.worker())
     yield
-    tasks = [worker, *runtime.running.values()]
+    tasks = [worker, kb_worker, evaluation_worker, *runtime.running.values()]
     for task in tasks:
         task.cancel()
     await asyncio.gather(*tasks, return_exceptions=True)
 
 
-app = FastAPI(title="PickBuddy", version="0.3.1", lifespan=lifespan)
+app = FastAPI(title="PickBuddy", version="0.3.2", lifespan=lifespan)
 app.add_middleware(
     TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost", "testserver"]
 )
@@ -314,6 +318,8 @@ app.include_router(operations.inbox)
 app.include_router(accounts.router)
 app.include_router(community.router)
 app.include_router(community.staff)
+app.include_router(knowledge.router)
+app.include_router(rag_eval.router)
 app.include_router(history.router)
 app.include_router(personal.router)
 app.include_router(memory.router)
@@ -328,6 +334,8 @@ if web.is_dir():
     @app.get("/community", include_in_schema=False)
     @app.get("/saved", include_in_schema=False)
     @app.get("/admin/community", include_in_schema=False)
+    @app.get("/admin/knowledge", include_in_schema=False)
+    @app.get("/admin/evaluations", include_in_schema=False)
     @app.get("/admin/tickets", include_in_schema=False)
     @app.get("/admin/staff", include_in_schema=False)
     @app.get("/admin/audit", include_in_schema=False)

@@ -275,6 +275,7 @@ def update(rid, kind, label, tid="root", mutate=None, **details):
             or s["version"] != r["version"]
         ):
             raise Stale()
+        from .knowledge import valid as knowledge_valid
         from .memory_agent import valid
 
         if not valid(c, s.owner_id, r):
@@ -282,8 +283,12 @@ def update(rid, kind, label, tid="root", mutate=None, **details):
         else:
             if mutate:
                 mutate(r, r["tasks"][tid])
-            save(c, r, kind, label, tid, **details)
-            return r
+            if knowledge_valid(c, r):
+                save(c, r, kind, label, tid, **details)
+                return r
+            r["result"] = None
+            r["decision_hint"] = None
+            terminate(c, r, "Cancelled", "依据已撤回，请重新提交需求")
     raise Stale()
 
 

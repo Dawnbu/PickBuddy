@@ -25,6 +25,7 @@ export type Evidence = {
   spec: string;
   reused: boolean;
   excerpt?: string;
+  citation?: string;
   kind: string;
   author: string;
   source: string;
@@ -80,6 +81,8 @@ export type Run = {
     in_ear: boolean | null;
     category?: string;
     attrs?: Attributes;
+    source_url?: string;
+    checked_on?: string;
     product_ref?: string;
     offers: Offer[];
     reason: string;

@@ -93,6 +93,9 @@ type Dashboard = {
 type RecordItem = {
   category?: string;
   attrs?: Attributes;
+  source_url?: string;
+  locator?: string;
+  checked_on?: string;
   batch?: string;
   member_only?: boolean;
   active?: boolean;
@@ -589,7 +592,7 @@ function DecisionPanel({ d }: { d: Decision }) {
               </>,
             ],
             ["开始时间", date(d.created)],
-            ["模拟场景", d.batch || d.scenario],
+            ["数据批次", d.batch || d.scenario],
             ["预算", n.budget == null ? "未指定" : n.budget + " 元"],
             [
               "会员",
@@ -882,7 +885,8 @@ function ItemPanel({ d }: { d: ItemDetail }) {
       </a>,
     ],
   ];
-  if (r.batch) values.push(["模拟批次", r.batch], ["品类", r.category]);
+  if (r.batch) values.push(["数据批次", r.batch], ["品类", r.category]);
+  if (r.source_url) values.push(["厂商资料", <a className="accent" href={r.source_url} target="_blank" rel="noreferrer">{r.locator} · {r.checked_on}</a>]);
   if (r.attrs) {
     for (const [key, value] of Object.entries(r.attrs))
       values.push([key.split("_")[0], attribute(key,value)]);
@@ -987,7 +991,7 @@ function SystemPanel({ d }: { d: SystemInfo }) {
           items={[
             ["应用版本", "v" + d.version],
             ["PostgreSQL", d.database ? "已连接" : "连接失败"],
-            ["数据环境", "模拟数据 · " + d.scenario],
+            ["数据环境", "本地目录 · " + d.scenario],
             ["配置模型", d.model || "未配置"],
             ["运行方式", "单机 · 单进程"],
             ["后台权限", "分角色授权"],
@@ -1238,10 +1242,10 @@ export default function Business({ title }: { title: string }) {
     users: "按登录名或账号编号精确查找 · 仅展示脱敏摘要",
     sessions: "账号会话和历史匿名记录 · 同一会话可包含多次研究",
     decisions: "已完成的研究 · 保留当时的条件与依据",
-    products: "模拟商品库 · 检索与引用按研究轮次去重",
+    products: "本地商品库 · 检索与引用按研究轮次去重",
     offers: "模拟报价 · 历史到手价以当时的核价结果为准",
-    reviews: "模拟内容库 · 含全部场景样本，转载按独立记录展示",
-    sources: "模拟数据 · 按平台与内容来源分别统计",
+    reviews: "口碑资料 · 转载按独立记录展示",
+    sources: "本地数据 · 按平台与内容来源分别统计",
     system: "只读配置摘要 · 不调用模型服务",
   };
   return (

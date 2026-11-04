@@ -260,6 +260,9 @@ def resolve(c, item, note):
 
 
 def change(c, item, status, reason=""):
+    from .knowledge import invalidate_post
+
+    invalidate_post(c, item.id)
     resolve(c, item, reason or "作者已更新或撤回内容")
     c.execute(
         text("""UPDATE community_entries SET status=:status,reason=:reason,

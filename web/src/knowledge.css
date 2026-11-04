@@ -1,0 +1,143 @@
+.kbshare {
+  margin: 12px 0;
+  font-size: 14px;
+  line-height: 1.65;
+  overflow-wrap: anywhere;
+}
+.kbshare summary,
+.kbshare button {
+  cursor: pointer;
+  color: #b64017;
+}
+.kbshare form,
+.kbpage form {
+  display: grid;
+  gap: 12px;
+  margin-top: 14px;
+}
+.kbshare :is(input:not([type="checkbox"]), textarea, select),
+.kbpage :is(input:not([type="checkbox"]), textarea, select) {
+  padding: 10px;
+  color: #232729;
+  background: white;
+  border: 1px solid #d6d7db;
+  border-radius: 8px;
+  font: inherit;
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+}
+.kbshare label {
+  display: block;
+}
+.kbpage {
+  max-width: 1140px;
+  display: grid;
+  gap: 16px;
+  line-height: 1.55;
+  color: #222931;
+  font-size: 14px;
+}
+.kbpage section,
+.kbpage > details {
+  border-radius: 12px;
+  border: 1px solid #dedfe2;
+  background: white;
+  padding: 20px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.kbpage summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+.kbpage p,
+.kbpage h3 {
+  margin: 6px 0;
+}
+.kbpage small {
+  color: #596676;
+}
+.kbline {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 12px 0;
+  border-bottom: 1px solid #eee;
+}
+.kbline > span:first-child {
+  flex: 1;
+  min-width: 150px;
+}
+.ops .kbpage button,
+.kbshare form button {
+  padding: 8px 14px;
+  border-radius: 8px;
+  background: #f3f5f8;
+  color: #214867;
+  cursor: pointer;
+}
+.ops .kbpage form button,
+.kbshare form button {
+  background: #223d57;
+  color: white;
+  justify-self: start;
+}
+.kbpage button:disabled,
+.kbshare button:disabled {
+  opacity: 0.55;
+}
+.kbpage pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  background: #f7f8fb;
+  padding: 12px;
+  max-height: 330px;
+  overflow: auto;
+}
+
+.kbheading {
+  position: relative;
+}
+.kbheading h2 {
+  margin: 0 0 8px;
+  font-size: 24px;
+  letter-spacing: -0.5px;
+}
+.kbheading .kbline {
+  border: 0;
+  padding: 0;
+}
+.kbheading .kbline > span {
+  font-size: 12px;
+  color: #616a76;
+}
+.kbpage form.kbrun {
+  grid-template-columns: 2fr 1fr 1fr 1fr auto;
+}
+.kbpage .kbline button {
+  white-space: nowrap;
+}
+.kbpage section details {
+  padding: 12px 0;
+  border-top: 1px solid #edf0f4;
+}
+.kbpage summary {
+  line-height: 1.6;
+}
+@media (min-width: 1000px) {
+  .kbheading .kbline {
+    position: absolute;
+    right: 0;
+    top: 2px;
+  }
+}
+@media (max-width: 900px) {
+  .kbpage form.kbrun {
+    grid-template-columns: 1fr;
+  }
+  .kbpage section {
+    padding: 14px;
+  }
+}

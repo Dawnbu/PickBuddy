@@ -16,7 +16,7 @@ STAGES = {
 FIELDS = {
     "O": "member_only platform title seller price ship total member_discount applied_discount day valid_until",
     "R": "kind author source date scene commercial excerpt",
-    "P": "name in_ear category attrs",
+    "P": "name in_ear category attrs source_url locator checked_on",
 }
 MARKER = shopping.MARKER
 
@@ -68,6 +68,7 @@ def snapshot(r):
         item = {k: e[k] for k in FIELDS[key[0]].split() if k in e}
         evidence[ids[key]] = dict(
             item,
+            **({"citation": key} if "kb" in e else {}),
             spec=e["spec"],
             id=ids[key],
             reused=e.get("source_run", r["id"]) != r["id"],
@@ -80,14 +81,22 @@ def snapshot(r):
                 **{k: card[k] for k in ("spec", "name", "total", "reason")},
                 offers=[evidence[ids[o["id"]]] for o in card["offers"]],
                 in_ear=card["in_ear"],
-                **{k: card[k] for k in ("category", "attrs") if k in card},
+                **{
+                    k: card[k]
+                    for k in ("category", "attrs", "source_url", "checked_on")
+                    if k in card
+                },
                 product_ref=ids.get("P" + card["spec"]),
             )
         )
     result = r["result"]
     if result:
         result = {
-            "text": MARKER.sub(
+            "text": (
+                shopping.REAL_MARKER
+                if r.get("catalog", {}).get("batch") == shopping.local.REAL
+                else MARKER
+            ).sub(
                 lambda m: "〔" + ids[m[0]] + "〕" if m[0] in ids else "", result["text"]
             ),
             "refs": [ids[key] for key in result["refs"] if key in ids],
@@ -99,6 +108,8 @@ def snapshot(r):
         label = "条件已更新"
     if r["state"] == "Cancelled" and "记忆已更改，请重新提交需求" in r["gaps"]:
         label = "记忆已更改，请重新提交需求"
+    if r["state"] == "Cancelled" and "依据已撤回，请重新提交需求" in r["gaps"]:
+        label = "依据已撤回，请重新提交需求"
     compare = [c for c in cards if not c["reason"]]
     if r.get("catalog") and re.search("对比|比较|差多少", r["input"]):
         compare = cards
