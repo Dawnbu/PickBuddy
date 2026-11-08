@@ -8,11 +8,13 @@ from sqlalchemy import text
 
 from . import store as db
 from .accounts import Body, User
+from .profiles import Choice
 
 router = APIRouter(prefix="/sessions")
 
 
 class Create(Body):
+    choice: Choice | None = None
     create_key: str = Field(min_length=1, max_length=100)
 
 
@@ -28,7 +30,7 @@ class Delete(Body):
 
 @router.post("")
 def create(body: Create, uid: User):
-    return db.new_session(uid, body.create_key)
+    return db.new_session(uid, body.create_key, body.choice)
 
 
 @router.get("")
@@ -74,7 +76,7 @@ def get(sid: str, uid: User):
     with db.engine.connect() as c:
         return db.row(
             c,
-            """SELECT s.id,s.version,s.title,s.title_version,s.current_run,r.state AS status,
+            """SELECT s.id,s.version,s.title,s.title_version,s.current_run,s.profile_id,s.profile_version,s.selection,r.state AS status,
           r.snapshot->'needs' AS needs,(SELECT max(ordinal) FROM messages WHERE sid=s.id) AS last_ordinal
           FROM sessions s LEFT JOIN runs r ON r.id=s.current_run WHERE s.id=:sid AND s.owner_id=:uid""",
             sid=sid,

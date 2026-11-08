@@ -1,6 +1,6 @@
 [project]
 name="pickbuddy"
-version="0.3.2"
+version="0.3.3"
 requires-python=">=3.12"
 dependencies=[
     "fastapi>=0.115",
@@ -13,6 +13,7 @@ dependencies=[
     "python-dotenv>=1.0",
     "argon2-cffi>=25.1.0",
     "pymilvus==2.6.9",
+    "cryptography>=51.0.1",
 ]
 
 [dependency-groups]

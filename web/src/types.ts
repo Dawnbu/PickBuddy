@@ -47,6 +47,8 @@ export type Needs = {
   required: string | null;
 };
 export type Run = {
+  model_name?: string;
+  personal_model?: boolean;
   article?: { id: string; version: number } | null;
   memory_used?: string[];
   ignore_memory?: boolean;

@@ -382,6 +382,7 @@ export default function Result({
       {r.result?.difference != null && (
         <small>两款可选规格到手价相差 {money(r.result.difference)}</small>
       )}
+      {r.model_name && <small className="model-source">{r.personal_model ? "个人 API" : "系统模型"} · {r.model_name}</small>}
       {source && <ReplyActions mid={source} r={r} />}
     </article>
   );

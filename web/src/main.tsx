@@ -26,6 +26,7 @@ import {
   MyShares,
 } from "./community";
 import Inbox from "./inbox";
+import { Profiles, useModelChoice } from "./profiles";
 import { PersonalProvider, Library, MemoryLibrary, Saved } from "./personal";
 import Result, { active } from "./result";
 import {
@@ -367,7 +368,7 @@ function App() {
     [drafts, setDrafts] = useState<Record<string, string>>({});
   const [busy, block] = useState(false);
   const last = useRef(pathSession()),
-    pending = useRef(new Map<string, { body: Submit; created?: string }>());
+    pending = useRef(new Map<string, { body: Submit; created?: string; target: string }>());
   function navigate(to: Page, id = "", article: string | null = null) {
     if (busy) return;
     const path =
@@ -602,6 +603,7 @@ function App() {
                 exit={exit}
                 back={() => goto(last.current)}
               >
+                <Profiles />
                 <MemoryLibrary />
                 <Library />
                 <MyShares />
@@ -709,7 +711,7 @@ function Chat({
   authorize: () => void;
   opened: (id: string) => void;
   missing: () => void;
-  pending: Map<string, { body: Submit; created?: string }>;
+  pending: Map<string, { body: Submit; created?: string; target: string }>;
   refreshList: () => void;
 }) {
   const [unsaved, keepEdit] = useState<Partial<Needs>>();
@@ -725,6 +727,7 @@ function Chat({
     alive = useRef(true);
   const busy = current && active(current),
     waiting = current?.status === "WaitingUser";
+  const model = useModelChoice(sid, !!user, !!busy || waiting || sending || loading, warn);
   const latest = messages.at(-1);
   const first = messages.at(0)?.ordinal;
   const root = "/sessions/" + sid;
@@ -734,6 +737,7 @@ function Chat({
     try {
       const meta = await request(root);
       if (gen !== generation.current) return;
+      model.sync(meta);
       if (!meta.current_run) {
         missing();
         return;
@@ -836,6 +840,7 @@ function Chat({
       return;
     }
     if (sid && !current) return;
+    if (!model.ready) return warn("请确认选购模型已加载且有效，配置变更后请重新选择。");
     block(true);
     warn("");
     const reply = waiting && !replace;
@@ -850,21 +855,23 @@ function Chat({
     const body = {
       ...content,
       version: current?.version || 0,
+      selection: model.selection,
       request_id: crypto.randomUUID(),
     };
+    const target = sid ? sid : JSON.stringify(model.choice);
     let attempt = pending.get(sid);
     if (
-      !attempt ||
+      !attempt || attempt.target !== target ||
       JSON.stringify({ ...attempt.body, request_id: "" }) !==
         JSON.stringify({ ...body, request_id: "" })
     ) {
-      attempt = { body };
+      attempt = { body, target };
       pending.set(sid, attempt);
     }
     try {
       if (!sid && !attempt.created)
         attempt.created = (
-          await request("/sessions", { create_key: attempt.body.request_id })
+          await request("/sessions", { create_key: attempt.body.request_id, choice: model.choice })
         ).session_id;
       const id = sid || attempt.created!;
       await request("/sessions/" + id + "/messages", attempt.body);
@@ -1013,6 +1020,17 @@ function Chat({
             </button>
           </div>
         )}
+        {current?.status === "Failed" && current.personal_model && !draft && (
+          <div className="live">
+            <button onClick={() => {
+              setDraft(current.input);
+              input.current?.focus();
+            }}>
+              恢复输入后重试
+            </button>
+            <small>可在下方切回系统默认</small>
+          </div>
+        )}
         {error && (
           <div role="alert" className="gap">
             {error}
@@ -1076,6 +1094,7 @@ function Chat({
               <Sparkles size={16} />
               智能选购
             </span>
+            {model.selector}
             <Planned label="深度研究" icon={<Telescope size={16} />} />
             <button
               className="send"

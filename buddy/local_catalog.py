@@ -470,6 +470,8 @@ def execute(tool, args, r):
         if r["scenario"] == "outage":
             raise ConnectionError()
         if scope["batch"] == REAL:
+            if r.get("profile"):
+                return []
             from . import knowledge
 
             if tool == "get_review_detail":

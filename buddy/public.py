@@ -49,7 +49,9 @@ def gaps(r):
         return []
     messages = []
     for g in r["gaps"]:
-        if g.startswith(shopping.REVIEW + " · "):
+        if r.get("profile") and g.startswith("个人 API"):
+            messages.append(g)
+        elif g.startswith(shopping.REVIEW + " · "):
             messages.append("口碑资料暂时无法获取，你可以稍后再查。")
         elif g.startswith(shopping.PRODUCT + " · "):
             messages.append("部分商品或报价暂时无法核实，请稍后再查。")
@@ -152,6 +154,8 @@ def snapshot(r):
         }
     return {
         "schema": 1,
+        "model_name": r.get("model") if r.get("agent_version") else None,
+        "personal_model": bool(r.get("profile")),
         **(
             {"category": r["catalog"]["category"], "batch": r["catalog"]["batch"]}
             if r.get("catalog")

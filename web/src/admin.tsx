@@ -37,6 +37,7 @@ import {
 import { Brand } from "./main";
 import Trace from "./trace";
 import Business from "./business";
+import { AgentConfigs, EvalCenter } from "./agents";
 import { Knowledge, Evaluations } from "./knowledge";
 import "./admin.css";
 import "./business.css";
@@ -183,7 +184,8 @@ const nav = [
   { href: "/admin/reviews", icon: BookOpen, label: "口碑内容" },
   { href: "/admin/sources", icon: DatabaseZap, label: "数据来源" },
   { href: "/admin/knowledge", icon: BookOpen, label: "知识库", group: "知识与评测" },
-  { href: "/admin/evaluations", icon: ListChecks, label: "RAG 评测" },
+  { href: "/admin/evaluations", icon: ListChecks, label: "评测中心" },
+  { href: "/admin/agent-configs", icon: Settings2, label: "Agent 配置" },
   {
     href: "/admin/runtime",
     icon: Gauge,
@@ -348,7 +350,9 @@ export default function Admin() {
             ) : path === "/admin/knowledge" ? (
               <Knowledge />
             ) : path === "/admin/evaluations" ? (
-              <Evaluations />
+              <EvalCenter><Evaluations /></EvalCenter>
+            ) : path === "/admin/agent-configs" ? (
+              <AgentConfigs />
             ) : path === "/admin/community" ? (
               <CommunityReview />
             ) : trace ? (

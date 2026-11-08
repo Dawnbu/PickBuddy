@@ -17,6 +17,8 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 from . import (
     accounts,
     admin,
+    agent_config,
+    agent_trials,
     auth,
     business,
     community,
@@ -27,6 +29,7 @@ from . import (
     memory_agent,
     operations,
     personal,
+    profiles,
     public,
     rag_eval,
     shopping,
@@ -45,14 +48,15 @@ async def lifespan(app):
     worker = asyncio.create_task(memory_agent.worker(runtime))
     kb_worker = asyncio.create_task(knowledge.worker())
     evaluation_worker = asyncio.create_task(rag_eval.worker())
+    trials = asyncio.create_task(agent_trials.worker())
     yield
-    tasks = [worker, kb_worker, evaluation_worker, *runtime.running.values()]
+    tasks = [trials, worker, kb_worker, evaluation_worker, *runtime.running.values()]
     for task in tasks:
         task.cancel()
     await asyncio.gather(*tasks, return_exceptions=True)
 
 
-app = FastAPI(title="PickBuddy", version="0.3.2", lifespan=lifespan)
+app = FastAPI(title="PickBuddy", version="0.3.3", lifespan=lifespan)
 app.add_middleware(
     TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost", "testserver"]
 )
@@ -176,6 +180,7 @@ class Message(Body):
     kind: Literal["message", "reply", "replace", "skip", "edit_needs"] = "message"
     article: community.Reference | None = None
     ignore_memory: bool | None = None
+    selection: int | None = Field(None, ge=0)
     changes: dict = Field(default_factory=dict)
 
     @model_validator(mode="after")
@@ -313,6 +318,9 @@ async def status(uid: str, body: operations.Status, session: auth.Owner):
     return {"ok": True}
 
 
+app.include_router(profiles.router)
+app.include_router(agent_config.router)
+app.include_router(agent_trials.router)
 app.include_router(operations.router)
 app.include_router(operations.inbox)
 app.include_router(accounts.router)
@@ -335,6 +343,7 @@ if web.is_dir():
     @app.get("/saved", include_in_schema=False)
     @app.get("/admin/community", include_in_schema=False)
     @app.get("/admin/knowledge", include_in_schema=False)
+    @app.get("/admin/agent-configs", include_in_schema=False)
     @app.get("/admin/evaluations", include_in_schema=False)
     @app.get("/admin/tickets", include_in_schema=False)
     @app.get("/admin/staff", include_in_schema=False)

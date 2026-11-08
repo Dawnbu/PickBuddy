@@ -1,6 +1,7 @@
 """Run browser acceptance against a temporary schema and a scripted model."""
 
 import asyncio
+import base64
 import os
 import secrets
 import shutil
@@ -53,6 +54,7 @@ def main():
     password = secrets.token_urlsafe()
     os.environ.update(
         MODEL_ID="scripted",
+        PROFILE_MASTER_KEY=base64.b64encode(os.urandom(32)).decode(),
         ADMIN_USERNAME="tester",
         ADMIN_PASSWORD_HASH=auth.hasher.hash(password),
         ARK_API_KEY="",

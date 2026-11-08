@@ -16,7 +16,7 @@ from .runtime import Runtime
 
 
 @contextmanager
-def sandbox(corpus):
+def sandbox(corpus, *, legacy=False):
     original = store.engine
     schema = "replay_" + store.uid()
     with original.begin() as c:
@@ -33,6 +33,9 @@ def sandbox(corpus):
              VALUES('benchmark','benchmark','disabled',:digest,'模拟评测',:notice,now())"""),
                 {"digest": bytes(32), "notice": store.NOTICE},
             )
+        if legacy:
+            yield
+            return
         tables = seed_catalog.generate()
         for doc in corpus:
             if doc["origin"].endswith("-alt"):

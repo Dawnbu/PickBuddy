@@ -51,15 +51,25 @@ def row(c, sql, **kwargs):
     return data
 
 
-def new_session(owner, key):
+def new_session(owner, key, choice=None):
     with engine.begin() as c:
+        from . import profiles
+
+        user = profiles.lock(c, owner)
+        selected = user.default_profile if choice is None else choice.id
+        if choice and selected:
+            profiles.owned(c, owner, selected, choice.version)
+            if not choice.confirm:
+                raise Conflict()
         return dict(
             row(
                 c,
-                """INSERT INTO sessions(id,owner_id,create_key,created_at)
-            VALUES(:sid,:owner,:key,now()) ON CONFLICT(owner_id,create_key)
+                """INSERT INTO sessions(id,owner_id,create_key,created_at,profile_id,profile_version)
+            SELECT :sid,u.id,:key,now(),p.id,p.version FROM users u LEFT JOIN model_profiles p
+            ON p.id=:selected AND p.owner_id=u.id WHERE u.id=:owner ON CONFLICT(owner_id,create_key)
             DO UPDATE SET create_key=excluded.create_key RETURNING id AS session_id,version""",
                 sid=uid(),
+                selected=selected,
                 owner=owner,
                 key=key,
             )
@@ -328,7 +338,9 @@ def submit(sid, msg, initial, owner):
         json.dumps(
             msg.model_dump(
                 exclude={
-                    k for k in ("ignore_memory", "article") if getattr(msg, k) is None
+                    k
+                    for k in ("ignore_memory", "article", "selection")
+                    if getattr(msg, k, None) is None
                 }
             ),
             sort_keys=True,
@@ -352,6 +364,12 @@ def submit(sid, msg, initial, owner):
         if not user.enabled or user.revoked_at or user.consent_version != NOTICE:
             raise NoConsent()
         if msg.version != s["version"]:
+            raise Conflict()
+        if getattr(msg, "selection", None) != s.selection and not (
+            getattr(msg, "selection", None) is None
+            and not s.profile_id
+            and not s.selection
+        ):
             raise Conflict()
         ver = s["version"] + 1
         prev = s["current_run"]
@@ -421,6 +439,33 @@ def submit(sid, msg, initial, owner):
                 text("INSERT INTO runs VALUES(:rid,:sid,'Pending','{}')"),
                 {"rid": r["id"], "sid": sid},
             )
+        if not msg.reply_to:
+            from .agent_config import active
+
+            config = active(c)
+            r.update(
+                agent=config.settings,
+                agent_version=config.config,
+                model=config.settings["roles"][shopping.ROOT]["model"],
+            )
+            if s.profile_id:
+                from .profiles import owned as profile
+
+                chosen = profile(c, owner, s.profile_id, s.profile_version)
+                r.update(
+                    profile={
+                        "id": chosen.id,
+                        "owner": owner,
+                        "version": chosen.version,
+                    },
+                    model=chosen.model,
+                )
+                r["cache"] = {}
+                if old and (
+                    old.get("article")
+                    or any("kb" in v for v in old["evidence"].values())
+                ):
+                    r["previous"] = ""
         from .memory_agent import prepare
 
         local_catalog.bind(c, r, old, msg.text)
