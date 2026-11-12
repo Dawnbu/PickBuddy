@@ -578,8 +578,22 @@ test("v0.3.3 personal model, version comparison and task detail", async ({ page,
   await admin.getByRole("button",{name:"登录"}).click();
   await admin.getByLabel("版本名称").fill("模拟对照");
   await admin.getByLabel("补充 Prompt").fill("先比较规格再给结论");
+  const threshold = admin.getByLabel("连续失败阈值");
+  await threshold.fill("0");
+  await expect(admin.getByText("保存为新版本")).toBeDisabled();
+  await threshold.fill("1");
+  await admin.getByLabel("治理工具").selectOption("search_products");
+  await expect(threshold).not.toHaveValue("1");
+  await expect(admin.locator("pre").last()).toContainText("口碑检索 · 连续失败阈值");
   await admin.getByText("保存为新版本").click();
   await expect(admin.getByText(/已保存为新版本/)).toBeVisible();
+  await admin.getByLabel("治理工具").selectOption("search_reviews");
+  await expect(threshold).toHaveValue("1");
+  const candidate = await admin.getByLabel("查看版本").inputValue();
+  await admin.setViewportSize({width:390,height:830});
+  expect(await admin.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+  if (process.env.PB_SCREENSHOTS)
+    await admin.locator(".agent-page fieldset").last().screenshot({path:process.env.PB_SCREENSHOTS+"/policy390.png"});
   await admin.getByText("对照评测 →").click();
   await admin.getByLabel("任务范围").selectOption("phone");
   await admin.getByText("开始评测").click();
@@ -587,6 +601,17 @@ test("v0.3.3 personal model, version comparison and task detail", async ({ page,
   await expect(admin.locator(".agent-scores")).toHaveCount(2);
   await admin.getByText(/通过 → 通过/).click();
   await expect(admin.getByText(/第 2 轮/).first()).toBeVisible();
+  await admin.setViewportSize({width:390,height:830});
+  expect(await admin.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+  await admin.goto(new URL("/admin/errors?days=all&tool=search_reviews",page.url()).href);
+  await admin.getByRole("link",{name:"工具暂时不可用"}).first().click();
+  await admin.getByText("隔离重执行").click();
+  await admin.getByLabel("对照版本").selectOption(candidate);
+  await admin.getByText("开始重执行").click();
+  await expect(admin.locator(".rerun")).toContainText("候选版存在差异");
+  await expect(admin.locator(".rerun")).toContainText("触发熔断");
+  if (process.env.PB_SCREENSHOTS)
+    await admin.locator(".rerun").screenshot({path:process.env.PB_SCREENSHOTS+"/compare390.png"});
   await admin.setViewportSize({width:390,height:830});
   expect(await admin.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
   await admin.close();

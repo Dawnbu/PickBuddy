@@ -1,6 +1,16 @@
 import { useContext, useEffect, useState, type ReactNode } from "react";
 import { Access, api } from "./admin";
+import { tools as toolLabels, type Gate } from "./toolHealth";
 import "./agents.css";
+
+type Policy = Gate["policy"];
+const fields: [keyof Policy, string, number, number][] = [
+  ["rate", "每秒调用上限", 1, 10000],
+  ["concurrent", "最大并发数", 1, 256],
+  ["timeout", "超时（秒）", 0.01, 300],
+  ["threshold", "连续失败阈值", 1, 1000],
+  ["cooldown", "冷却时间（秒）", 1, 3600],
+];
 
 const cfg = "/agent-configs",
   trials = "/agent-trials";
@@ -17,6 +27,7 @@ type Settings = {
   roles: Record<string, Role>;
   limits: Record<string, number>;
   followups: number;
+  tool_policies: Record<string, Policy>;
 };
 type Config = {
   id: string;
@@ -149,12 +160,20 @@ function diff(a: Settings, b: Settings) {
   }
   for (const k in names) compare(names[k], a.limits[k], b.limits[k]);
   compare("补查批数", a.followups, b.followups);
+  for (const [key, policy] of Object.entries(a.tool_policies))
+    for (const [field, label] of fields)
+      compare(
+        toolLabels[key] + " · " + label,
+        policy[field],
+        b.tool_policies[key][field],
+      );
   return changes;
 }
 export function AgentConfigs() {
   const { data, action, load, can, busy, error } = useConfigs();
   const [selected, select] = useState(""),
     [draft, edit] = useState<Settings>(),
+    [tool, setTool] = useState("search_reviews"),
     [role, setRole] = useState("Coordinator"),
     [note, notify] = useState("");
   if (!data) return error || <p>正在加载配置…</p>;
@@ -167,6 +186,26 @@ export function AgentConfigs() {
   const change = (fields: Partial<Role>) =>
     update({ roles: { ...settings.roles, [role]: { ...r, ...fields } } });
   const changes = diff(active.settings, settings);
+  const policies = settings.tool_policies;
+  const invalid = Object.entries(policies ?? {}).flatMap(([key, policy]) =>
+    fields.flatMap(([field, label, min, max]) => {
+      const value = policy[field];
+      return value >= min &&
+        value <= max &&
+        (field === "timeout" || Number.isInteger(value))
+        ? []
+        : [
+            toolLabels[key] +
+              " · " +
+              label +
+              " 请填写 " +
+              min +
+              "–" +
+              max +
+              (field === "timeout" ? " 之间的数值" : " 之间的整数"),
+          ];
+    }),
+  );
   async function release(rollback: boolean) {
     const trial = rollback ? "" : prompt("填写当前版与候选版的真实评测报告 ID");
     if (!rollback && !trial) return;
@@ -353,6 +392,56 @@ export function AgentConfigs() {
                 </label>
               </div>
             </fieldset>
+            <h3>工具治理</h3>
+            <p>
+              各工具独立计数，所有角色共享。连续故障达到阈值后暂停调用，冷却结束后放行一次探测。
+            </p>
+            <label>
+              治理工具
+              <select value={tool} onChange={(e) => setTool(e.target.value)}>
+                {Object.entries(toolLabels).map(([id, name]) => (
+                  <option key={id} value={id}>
+                    {name} · {id}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <fieldset disabled={!can("operator") || busy}>
+              <div className="agent-grid">
+                {fields.map(([field, label, min, max]) => (
+                  <label key={field}>
+                    {label}
+                    <input
+                      type="number"
+                      min={min}
+                      max={max}
+                      step={field === "timeout" ? "any" : 1}
+                      value={
+                        Number.isNaN(policies[tool][field])
+                          ? ""
+                          : policies[tool][field]
+                      }
+                      onChange={(e) =>
+                        update({
+                          tool_policies: {
+                            ...policies,
+                            [tool]: {
+                              ...policies[tool],
+                              [field]: e.target.valueAsNumber,
+                            },
+                          },
+                        })
+                      }
+                    />
+                  </label>
+                ))}
+              </div>
+            </fieldset>
+            {invalid.length > 0 && (
+              <p className="agent-error" role="alert">
+                {invalid[0]}
+              </p>
+            )}
             <h3>与当前版本的差异</h3>
             <pre>{changes.join("\n") || "设置相同"}</pre>
           </>
@@ -361,7 +450,7 @@ export function AgentConfigs() {
           {can("operator") && (
             <button
               className="agent-primary"
-              disabled={busy}
+              disabled={busy || invalid.length > 0}
               onClick={() =>
                 action(async () => {
                   const saved = await api<{ id: string }>(cfg, settings);

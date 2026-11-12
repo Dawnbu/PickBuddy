@@ -1,4 +1,6 @@
 import { useContext, useEffect, useState } from "react";
+import Rerun from "./rerun";
+import { circuit, type Gate } from "./toolHealth";
 import { ChevronDown, ArrowLeft, ArrowUpRight, Clock3 } from "lucide-react";
 import {
   api,
@@ -28,6 +30,11 @@ type Run = RunRow & {
   seq: number;
   model?: string;
   stop_reason?: string;
+  agent_version?: string;
+  rerun_blocked?: string;
+  trace_version?: number;
+  limits?: Record<string, number>;
+  role_models?: Record<string, string>;
   evidence: { id: string; rid?: string; seq?: number; cited: boolean }[];
 };
 type EventRow = {
@@ -51,6 +58,22 @@ type EventRow = {
   call?: string;
   source?: string;
   error_seq?: number;
+  status: string;
+  task_state?: string;
+  usage?: Record<string, number>;
+  advice?: string;
+  gate?: Gate;
+  admission?: string;
+  circuit_after?: string;
+  streak?: number;
+  backoff_ms?: number;
+  retryable?: boolean;
+  model_target?: string;
+  context_chars?: number;
+  evidence_count?: number;
+  http_status?: number;
+  degraded?: string[];
+  interrupted?: string[];
 };
 type Batch = { items: EventRow[]; has_more: boolean; next_after: number };
 const names: Record<string, string> = {
@@ -197,20 +220,231 @@ function Timeline({
     </section>
   );
 }
+function Playback({
+  r,
+  events,
+  current,
+  jump,
+}: {
+  r: Run;
+  events: EventRow[];
+  current: EventRow;
+  jump: (seq: number) => void;
+}) {
+  const [notice, setNotice] = useState("");
+  const user = useContext(Access);
+  const slow = events
+    .filter((e) => e.duration_ms != null)
+    .sort((a, b) => b.duration_ms! - a.duration_ms!)[0];
+  const fault = events.find((e) => e.code);
+  const recovered =
+    fault?.operation_id &&
+    events.find(
+      (e) =>
+        e.operation_id === fault.operation_id &&
+        e.seq > fault.seq &&
+        ["decision", "tool_result"].includes(e.kind),
+    );
+  const index = events.indexOf(current);
+  const usage = current.usage;
+  const lastRecovery = events.filter((e) => e.kind === "recovery").at(-1);
+  async function download() {
+    try {
+      const data = await api<{ checks: { match: boolean }[] }>(
+        "/runs/" + r.rid + "/replay",
+      );
+      const href = URL.createObjectURL(
+        new Blob([JSON.stringify(data, null, 2)], { type: "application/json" }),
+      );
+      const link = document.createElement("a");
+      link.href = href;
+      link.download = "trace-" + r.rid + ".json";
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(href), 1000);
+      const n = data.checks.length;
+      setNotice(
+        n
+          ? "已复算 " +
+              n +
+              " 项工具治理决策，差异 " +
+              data.checks.filter((x) => !x.match).length +
+              " 项。"
+          : "该记录没有可复算的工具治理快照，仅导出事件。",
+      );
+    } catch (e) {
+      setNotice((e as Error).message);
+    }
+  }
+  return (
+    <section className="panel trace-replay">
+      <div className="panel-title">
+        <h2>执行回放</h2>
+        {user.sensitive && r.ended && (
+          <button className="accent" onClick={download}>
+            复算并导出脱敏诊断包
+          </button>
+        )}
+      </div>
+      <small>
+        只读历史事件，不调用模型或工具。
+        {r.trace_version !== 3 && "旧记录缺失的字段不会补算。"}
+      </small>
+      {notice && <p role="status">{notice}</p>}
+      <div className="trace-steps">
+        {fault ? (
+          <button className="fault-link" onClick={() => jump(fault.seq)}>
+            首个异常 #{fault.seq} · {fault.message}
+          </button>
+        ) : (
+          <small>未记录异常</small>
+        )}
+        {recovered && (
+          <button className="accent" onClick={() => jump(recovered.seq)}>
+            调用恢复 #{recovered.seq}
+          </button>
+        )}
+        {lastRecovery && (
+          <button className="accent" onClick={() => jump(lastRecovery.seq)}>
+            重启恢复 #{lastRecovery.seq}
+          </button>
+        )}
+        {slow && (
+          <button className="accent" onClick={() => jump(slow.seq)}>
+            最慢步骤 #{slow.seq} · {slow.duration_ms} ms
+          </button>
+        )}
+      </div>
+      <div className="trace-steps">
+        <button
+          className="outline"
+          disabled={index === 0}
+          onClick={() => jump(events[index - 1].seq)}
+        >
+          上一步
+        </button>
+        <input
+          type="range"
+          aria-label="回放事件"
+          min="0"
+          max={events.length - 1}
+          value={index}
+          onChange={(e) => jump(events[Number(e.target.value)].seq)}
+        />
+        <button
+          className="outline"
+          disabled={index === events.length - 1}
+          onClick={() => jump(events[index + 1].seq)}
+        >
+          下一步
+        </button>
+      </div>
+      <p>
+        <b>
+          #{current.seq} / {r.seq}　{r.tasks[current.task]?.role} ·{" "}
+          {names[current.kind]}　{current.tool || current.action}
+        </b>
+        {" · "}
+        {states[current.status]}　+{seconds(current.at - r.created)}
+      </p>
+      {usage && (
+        <small>
+          截至此步　模型 {usage.models} / {r.limits?.models ?? "—"}　工具{" "}
+          {usage.tools} / {r.limits?.tools ?? "—"}　Token {usage.tokens} /{" "}
+          {r.limits?.tokens ?? "—"}
+        </small>
+      )}
+      {current.advice && (
+        <p className="trace-help">
+          {current.message} · {current.advice}
+        </p>
+      )}
+      {user.sensitive && ["owner", "operator"].includes(user.role) && (
+        <Rerun key={r.rid} rid={r.rid} blocked={r.rerun_blocked} jump={jump} />
+      )}
+    </section>
+  );
+}
 function Details({
+  events,
   e,
   r,
   url,
   select,
 }: {
+  events: EventRow[];
   e: EventRow;
   r: Run;
   url: string;
   select: (id: number) => void;
 }) {
   const task = r.tasks[e.task];
+  const related = e.operation_id
+    ? events.filter((x) => x.operation_id === e.operation_id)
+    : [];
+  const planned = related.find((x) => x.kind === "model_start");
+  const target = planned?.model_target;
+  const gate = e.gate;
+  const follow = related.find(
+    (x) => x.seq > e.seq && ["tool_result", "decision"].includes(x.kind),
+  );
+  const gateName =
+    ({ allow: "放行", probe: "恢复探测" } as Record<string, string>)[
+      e.admission ?? ""
+    ] || "拒绝";
   const fields = [
     ["执行角色", task?.role],
+    ["任务状态", e.task_state && states[e.task_state]],
+    [
+      "调用模型",
+      target === "personal"
+        ? r.model
+        : target === "system"
+          ? r.role_models?.[task?.role]
+          : null,
+    ],
+    [
+      "服务类型",
+      target === "personal"
+        ? "个人服务"
+        : target === "system"
+          ? "系统服务"
+          : null,
+    ],
+    ["上下文字数", planned?.context_chars],
+    ["已有证据", planned?.evidence_count],
+    ["HTTP 状态", e.http_status],
+    ["中断操作", e.interrupted?.join("、") || null],
+    ["降级通道", e.degraded?.join("、") || null],
+    ["调用前", gate && circuit(gate)],
+    ["治理决策", gate && gateName],
+    ["当时在途", gate && gate.active + " / " + gate.policy.concurrent],
+    ["近一秒", gate && gate.recent + " / " + gate.policy.rate],
+    [
+      "连续故障",
+      gate && (e.streak ?? gate.failures) + " / " + gate.policy.threshold,
+    ],
+    [
+      "超时 / 冷却",
+      gate && gate.policy.timeout + "s / " + gate.policy.cooldown + "s",
+    ],
+    [
+      "调用后",
+      e.circuit_after &&
+        (
+          { open: "熔断", half_open: "等待探测", closed: "正常放行" } as Record<
+            string,
+            string
+          >
+        )[e.circuit_after],
+    ],
+    [
+      "自动重试",
+      e.retryable == null
+        ? null
+        : e.retryable
+          ? "退避 " + e.backoff_ms + " ms"
+          : "不再重试",
+    ],
     ["任务", e.task],
     ["委派目标", task?.goal],
     ["批次", task?.batch],
@@ -238,6 +472,21 @@ function Details({
         {date(e.at)} · +{seconds(e.at - r.created)}
       </small>
       {e.message && <p role="alert">{e.message}</p>}
+      {e.advice && <p className="trace-help">{e.advice}</p>}
+      {e.code && follow && <p>同一操作已在 #{follow.seq} 收到结果</p>}
+      {related.length > 1 && (
+        <div className="op-trail">
+          {related.map((x) => (
+            <button
+              key={x.seq}
+              aria-current={x.seq === e.seq}
+              onClick={() => select(x.seq)}
+            >
+              #{x.seq} {names[x.kind]}
+            </button>
+          ))}
+        </div>
+      )}
       <dl>
         {fields.map(
           ([key, value]) =>
@@ -254,7 +503,7 @@ function Details({
           查看错误 #{e.error_seq}
         </button>
       )}
-      {e.tool && (
+      {["tool_start", "tool_result"].includes(e.kind) && (
         <Content
           label="展开工具输入输出"
           url={url + "/content?section=tool&seq=" + e.seq}
@@ -339,10 +588,15 @@ export default function Trace({
     };
   }, [refresh]);
   useEffect(() => {
-    if (seq && run)
-      document
-        .getElementById("event-" + seq)
-        ?.scrollIntoView({ block: "center" });
+    if (seq && run) {
+      const row = document.getElementById("event-" + seq);
+      if (row?.parentElement)
+        row.parentElement.scrollTop =
+          row.offsetTop -
+          row.parentElement.offsetTop -
+          row.parentElement.clientHeight / 2;
+      if (seq === target && target) row?.scrollIntoView({ block: "nearest" });
+    }
   }, [seq, !!run]);
   if (!run)
     return error ? (
@@ -365,6 +619,11 @@ export default function Trace({
     setSeq(n);
     params.set("seq", String(n));
     history.replaceState(null, "", location.pathname + "?" + params);
+  }
+  function jump(n: number) {
+    setFilter("");
+    setTask("");
+    select(n);
   }
   const faults = events.filter((e) => e.code);
   return (
@@ -411,6 +670,9 @@ export default function Trace({
           模型 <b>{run.model || "未记录"}</b>
         </div>
         <div>
+          配置版本 <code>{run.agent_version || "未记录"}</code>
+        </div>
+        <div>
           总耗时 <b>{duration(run)}</b>
         </div>
         <div>
@@ -453,6 +715,9 @@ export default function Trace({
           </button>
         )}
       </section>
+      {selected && (
+        <Playback r={run} events={events} current={selected} jump={jump} />
+      )}
       <Timeline
         run={run}
         events={events}
@@ -508,7 +773,8 @@ export default function Trace({
                 r={run}
                 e={selected}
                 url={url}
-                select={select}
+                events={events}
+                select={jump}
               />
             )
           )}

@@ -56,7 +56,7 @@ async def lifespan(app):
     await asyncio.gather(*tasks, return_exceptions=True)
 
 
-app = FastAPI(title="PickBuddy", version="0.3.3", lifespan=lifespan)
+app = FastAPI(title="PickBuddy", version="0.3.4", lifespan=lifespan)
 app.add_middleware(
     TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost", "testserver"]
 )
@@ -67,6 +67,7 @@ async def local_only(request: Request, call_next):
     response = await check_request(request, call_next)
     if request.url.path.startswith("/api/admin/") and (
         request.method == "GET"
+        or request.url.path.endswith("/rerun")
         or response.status_code >= 400
         or request.url.path in ("/api/admin/login", "/api/admin/logout")
     ):
@@ -282,6 +283,15 @@ async def subscribe(rid: str, request: Request, uid: User, after: int = 0):
 @app.get("/runs/{rid}/trace", include_in_schema=False)
 def retired_trace(rid: str):
     raise HTTPException(404)
+
+
+@admin.router.get("/tool-health")
+async def tool_health():
+    version, policies = await run_in_threadpool(agent_config.live_policies)
+    return {
+        name: {**gate.health(agent_config.Policy(**policies[name])), "version": version}
+        for name, gate in sorted(runtime.gates.items())
+    }
 
 
 @business.router.get("/system")

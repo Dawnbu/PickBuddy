@@ -356,6 +356,11 @@ async def recall(runtime, r):
         done,
         depth=depth,
         hits=len(items),
+        **(
+            {"code": "MEMORY_UNAVAILABLE", "source": "memory"}
+            if depth == "unavailable"
+            else {}
+        ),
         duration_ms=round((time.time() - started) * 1000),
         tokens=used,
     )

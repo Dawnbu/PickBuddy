@@ -48,6 +48,10 @@ def gaps(r):
     if r["state"] == "Cancelled":
         return []
     messages = []
+    if r.get("retrieval_degraded"):
+        messages.append("部分口碑检索暂时不可用，已保留能核实的资料。")
+    if r.get("memory_degraded"):
+        messages.append("暂时无法核对偏好，请确认本次选购条件。")
     for g in r["gaps"]:
         if r.get("profile") and g.startswith("个人 API"):
             messages.append(g)

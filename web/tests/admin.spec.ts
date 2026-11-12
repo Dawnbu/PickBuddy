@@ -26,6 +26,24 @@ test("anonymous deep link, admin summaries, event drilldown and logout", async (
   await expect(page.locator(".inspector")).toContainText("TOOL_UNAVAILABLE");
   await expect(page.locator(".task")).toHaveCount(3);
   expect(content.length).toBe(0);
+  const playback = page.locator(".trace-replay");
+  await expect(playback).toContainText("首个异常");
+  await expect(page.locator(".inspector")).toContainText("连续故障");
+  const step = page.getByLabel("回放事件");
+  const initial = Number(await step.inputValue());
+  await playback.getByText("上一步").click();
+  await expect(step).toHaveValue(String(initial - 1));
+  await playback.getByText("下一步").click();
+  await expect(step).toHaveValue(String(initial));
+  const [download] = await Promise.all([
+    page.waitForEvent("download"),
+    playback.getByText("复算并导出脱敏诊断包").click(),
+  ]);
+  expect(download.suggestedFilename()).toMatch(/^trace-.+\.json$/);
+  await expect(playback).toContainText("差异 0 项");
+  await playback.getByText("隔离重执行").click();
+  await playback.getByText("开始重执行").click();
+  await expect(playback).toContainText("原版复现一致");
   await page.getByText("查看错误详情").click();
   await expect(page.locator(".inspector pre")).toContainText("partial");
   await page.getByText("查看提问与回答").click();
@@ -60,6 +78,8 @@ test("anonymous deep link, admin summaries, event drilldown and logout", async (
   await page.getByRole("button", { name: "后台导航" }).click();
   await page.getByRole("link", { name: "运行概览" }).click();
   await expect(page.locator(".metrics strong").first()).toHaveText("2");
+  await expect(page.locator(".health article")).toHaveCount(5);
+  await expect(page.locator(".health")).toContainText("search_reviews");
   await check("overview");
   await page.getByText("部分结果").first().click();
   await expect(page.locator("tbody tr")).toHaveCount(1);

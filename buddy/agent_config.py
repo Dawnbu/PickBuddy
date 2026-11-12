@@ -1,6 +1,7 @@
 """Immutable shopping configurations. Provider credentials stay in the environment."""
 
 import os
+from dataclasses import asdict
 from typing import Literal
 
 from fastapi import APIRouter, HTTPException
@@ -11,6 +12,7 @@ from sqlalchemy import text
 from . import auth, operations, shopping
 from . import store as db
 from .accounts import Body
+from .tool_guard import Policy
 
 router = APIRouter(prefix="/api/admin/agent-configs")
 ROLES = shopping.permissions
@@ -39,7 +41,24 @@ class Role(Body):
     output_price: float | None = Field(None, ge=0, allow_inf_nan=False)
 
 
+TOOLS = sorted(set().union(*ROLES.values()))
+
+
+def default_policies():
+    policy = Policy.load()
+    return {name: asdict(policy) for name in TOOLS}
+
+
+class ToolPolicy(Body):
+    rate: int = Field(ge=1, le=10000)
+    concurrent: int = Field(ge=1, le=256)
+    threshold: int = Field(ge=1, le=1000)
+    cooldown: int = Field(ge=1, le=3600)
+    timeout: float = Field(ge=0.01, le=300, allow_inf_nan=False)
+
+
 class Settings(Body):
+    tool_policies: dict[str, ToolPolicy]
     name: str = Field(min_length=1, max_length=60)
     roles: dict[str, Role]
     limits: dict[str, int]
@@ -48,6 +67,8 @@ class Settings(Body):
     @model_validator(mode="after")
     def valid(self):
         if self.roles.keys() != ROLES.keys() or not self.name.strip():
+            raise ValueError()
+        if set(self.tool_policies) != set(TOOLS):
             raise ValueError()
         for role, cfg in self.roles.items():
             if cfg.provider not in providers() or not set(cfg.tools) <= ROLES[role]:
@@ -69,6 +90,7 @@ class Settings(Body):
 def defaults():
     return {
         "name": "系统初始配置",
+        "tool_policies": default_policies(),
         "roles": {
             role: {
                 "model": os.getenv("MODEL_ID") or "unconfigured",
@@ -105,9 +127,25 @@ def active(c):
                 "INSERT INTO agent_active(singleton,config) VALUES(true,'initial') ON CONFLICT DO NOTHING"
             )
         )
-    return db.row(
+    row = db.row(
         c,
         "SELECT config, version, settings FROM agent_active JOIN agent_configs ON config=id",
+    )
+    row.settings.setdefault("tool_policies", default_policies())
+    return row
+
+
+def live_policies():
+    with db.engine.connect() as c:
+        row = c.execute(
+            text(
+                "SELECT config,settings->'tool_policies' AS policies FROM agent_active JOIN agent_configs ON config=id"
+            )
+        ).first()
+    return (
+        (row.config, row.policies or default_policies())
+        if row
+        else ("initial", default_policies())
     )
 
 
@@ -122,8 +160,10 @@ def listing(session: auth.Admin):
             ).mappings()
         ]
     editable = session["sensitive"] and session["role"] != "viewer"
-    if not editable:
-        for item in configs:
+    for item in configs:
+        if editable:
+            item["settings"].setdefault("tool_policies", default_policies())
+        else:
             item["settings"] = {"name": item["settings"]["name"]}
     return {
         "active": current.config,

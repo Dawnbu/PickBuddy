@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+import logging
 import os
 import time
 from uuid import uuid4
@@ -175,17 +176,18 @@ def task(role, goal):
     }
 
 
-def save(c, r, kind, label, tid="root", **details):
+def make_event(r, kind, label, tid="root", **details):
     r["seq"] += 1
     r["progress"] = label
     now = time.time()
     t = r["tasks"][tid]
-    if kind in {"model_start", "tool_start"}:
+    blocked = kind == "failure" and details.get("admission", "").startswith("TOOL_")
+    if kind in {"model_start", "tool_start"} or blocked:
         if not t.get("attempt") or "operation" not in t:
             t["serial"] = t.get("serial", 0) + 1
             t["operation"] = f"{tid}:{t['serial']}"
         t["op_start"] = now
-        t["source"] = "tool" if kind == "tool_start" else "model"
+        t["source"] = "model" if kind == "model_start" else "tool"
     if (
         kind
         in {
@@ -193,6 +195,7 @@ def save(c, r, kind, label, tid="root", **details):
             "tool_start",
             "decision",
             "tool_result",
+            "memory_result",
             "retry",
             "rejected",
             "failure",
@@ -201,16 +204,26 @@ def save(c, r, kind, label, tid="root", **details):
         and t.get("operation")
         and ("op_start" in t or kind == "rejected")
     ):
-        if kind.endswith("_start"):
+        if kind.endswith("_start") or blocked:
             t["op_attempt"] = t["attempt"] + 1
         details.update(operation_id=t["operation"], attempt=t.get("op_attempt", 1))
         details.setdefault("source", t["source"])
         if not kind.endswith("_start") and "op_start" in t:
-            details["duration_ms"] = round(1000 * (now - t.pop("op_start")))
+            details.setdefault(
+                "duration_ms", max(0, round(1000 * (now - t.pop("op_start"))))
+            )
+    if details.get("code") in {"RETRIEVAL_DEGRADED", "MEMORY_UNAVAILABLE"}:
+        r["degraded"] = True
+        if details["code"] == "RETRIEVAL_DEGRADED":
+            r["retrieval_degraded"] = True
+        else:
+            r["memory_degraded"] = True
     if details.get("code"):
         t["last_error"] = r["seq"]
     if r["state"] in TERMINAL:
-        partial = any(sub["state"] == "Failed" for sub in r["tasks"].values())
+        partial = r.get("degraded") or any(
+            sub["state"] == "Failed" for sub in r["tasks"].values()
+        )
         r.update(
             ended=now,
             impact={"Failed": "failed", "Cancelled": "cancelled"}.get(
@@ -230,8 +243,16 @@ def save(c, r, kind, label, tid="root", **details):
         task=tid,
         at=now,
         status=r["state"],
+        task_state=t["state"],
+        usage={k: r[k] for k in ("tools", "models", "tokens")},
         **details,
     )
+    return event
+
+
+def save(c, r, kind, label, tid="root", **details):
+    event = make_event(r, kind, label, tid, **details)
+    now = event["at"]
     c.execute(
         text(
             "UPDATE runs SET state=:state,snapshot=CAST(:data AS jsonb) WHERE id=:rid"
@@ -243,6 +264,32 @@ def save(c, r, kind, label, tid="root", **details):
         {"rid": r["id"], "seq": r["seq"], "data": json.dumps(event)},
     )
 
+    # Keep service logs correlatable with events without serializing payloads or prompts.
+    metadata = {
+        key: event[key]
+        for key in (
+            "seq",
+            "kind",
+            "task",
+            "status",
+            "operation_id",
+            "attempt",
+            "tool",
+            "duration_ms",
+            "code",
+            "error_seq",
+            "backoff_ms",
+            "circuit_after",
+            "exception",
+            "upstream_status",
+            "http_status",
+            "usage",
+        )
+        if key in event
+    }
+    logging.getLogger("uvicorn.error.pickbuddy").info(
+        "%s", json.dumps(dict(run_id=r["id"], event_time=now, **metadata))
+    )
     if kind in {"accepted", "delegate", "question"} or r["state"] in TERMINAL:
         revision(c, r)
     if kind == "question" or r["state"] in TERMINAL:
@@ -303,13 +350,17 @@ def update(rid, kind, label, tid="root", mutate=None, **details):
 
 
 def terminate(c, r, state, reason, **details):
+    mark_stopped(r, state, reason)
+    save(c, r, "terminal", reason, **details)
+
+
+def mark_stopped(r, state, reason):
     r["state"] = state
     r["question"] = None
     for tid, t in r["tasks"].items():
         if t["state"] not in TERMINAL:
             t.update(state=state if tid == "root" else "Cancelled", ended=time.time())
     r["gaps"].append(reason)
-    save(c, r, "terminal", reason, **details)
 
 
 def stop(
@@ -427,7 +478,7 @@ def submit(sid, msg, initial, owner):
                 elapsed=0,
                 clock=time.time(),
                 created=time.time(),
-                trace_version=2,
+                trace_version=3,
                 model=os.getenv("MODEL_ID"),
                 question=None,
                 gaps=[],
@@ -485,5 +536,18 @@ def submit(sid, msg, initial, owner):
             text("INSERT INTO receipts VALUES(:sid,:k,:d,:rid,:v)"),
             {"sid": sid, "k": msg.request_id, "d": digest, "rid": r["id"], "v": ver},
         )
+        # Internal checkpoints live only in the run snapshot. No raw model response or credentials.
+        if (
+            r.get("profile")
+            or "memory_epoch" in r
+            or r.get("article")
+            or r.get("memory_command")
+        ):
+            r.pop("frozen", None)
+        elif not msg.reply_to or "frozen" in r:
+            frozen = r.setdefault("frozen", {"inputs": [], "actions": {}})
+            frozen["inputs"].append(
+                {k: v for k, v in r.items() if k not in {"agent", "frozen", "profile"}}
+            )
         save(c, r, "accepted", "正在理解你的需求")
         return r["id"], cancel, True

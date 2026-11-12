@@ -8,7 +8,7 @@ from typing import Annotated, Literal
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy import text
 
-from . import auth
+from . import auth, rerun
 from . import diagnostics as diag
 from . import store as db
 
@@ -84,7 +84,7 @@ def runs(period, run_id=None, session_id=None, status=None):
     return [dict(diag.summary(row), recovered=row["recovered"]) for row in rows]
 
 
-def errors(period, code=None, role=None, impact=None):
+def errors(period, code=None, role=None, impact=None, tool=None):
     rows = query(
         """
         SELECT e.rid,e.data,r.state,r.snapshot->'tasks'->(e.data->>'task')->>'role' AS role,
@@ -103,11 +103,18 @@ def errors(period, code=None, role=None, impact=None):
     for row in rows:
         e = row["data"]
         error = diag.event_code(e)
+        if tool and tool != e.get("tool"):
+            continue
         if not error or (code and error != code) or (role and role != row["role"]):
             continue
         outcome = (
             diag.impact(
-                row["state"], row["recovered"] or row["task_state"] == "Completed"
+                row["state"],
+                row["recovered"]
+                or (
+                    row["task_state"] == "Completed"
+                    and error not in {"MEMORY_UNAVAILABLE", "RETRIEVAL_DEGRADED"}
+                ),
             )
             if error != "UNKNOWN"
             else "unknown"
@@ -171,12 +178,14 @@ def list_errors(
     period: Annotated[dict, Depends(window)],
     paginate: Annotated[Callable, Depends(pagination)],
     code: str | None = None,
-    role: Literal["Coordinator", "Product Search", "Review Search"] | None = None,
+    role: Literal["Coordinator", "Product Search", "Review Search", "Memory Agent"]
+    | None = None,
+    tool: str | None = None,
     impact: Impact | None = None,
 ):
     if code and code not in diag.CODES:
         raise HTTPException(422, "未知错误类型")
-    return dict(paginate(errors(period, code, role, impact)), codes=diag.CODES)
+    return dict(paginate(errors(period, code, role, impact, tool)), codes=diag.CODES)
 
 
 @router.get("/runs/{rid}")
@@ -225,6 +234,16 @@ def detail(rid: str, *, include_goals=False):
         recovered=meta["recovered"],
         tasks=tasks,
         seq=r["seq"],
+        trace_version=r.get("trace_version"),
+        rerun_blocked=rerun.unavailable(r),
+        agent_version=r.get("agent_version"),
+        limits=r.get("agent", {}).get("limits"),
+        role_models={}
+        if r.get("profile") or not include_goals
+        else {
+            name: diag.clean(item["model"])
+            for name, item in r.get("agent", {}).get("roles", {}).items()
+        },
         model=diag.clean(r.get("model")),
         evidence=evidence,
         stop_reason=r.get("stop_reason"),
@@ -261,3 +280,36 @@ def content(
         raise HTTPException(422, "请选择事件")
     r = db.read(rid)
     return diag.expanded(r, db.events(rid)[: r["seq"]] if seq else [], section, seq)
+
+
+@router.post("/runs/{rid}/rerun")
+def rerun_run(rid: str, body: rerun.Request, session: auth.Admin):
+    return rerun.compare(rid, body, session)
+
+
+@router.get("/runs/{rid}/replay", dependencies=[Depends(auth.sensitive)])
+def replay_run(rid: str):
+    from .trace_replay import replay
+
+    r = db.read(rid)
+    if r["state"] not in db.TERMINAL:
+        raise HTTPException(409, "研究结束后才能导出完整诊断包")
+    packet = {
+        "format": "pickbuddy.trace.v1",
+        "rid": r["id"],
+        "seq": r["seq"],
+        "status": r["state"],
+        "agent_version": r.get("agent_version"),
+        "trace_version": r.get("trace_version"),
+        "limits": r.get("agent", {}).get("limits"),
+        "tasks": {
+            tid: diag.pick(t, "role state parent batch")
+            for tid, t in r["tasks"].items()
+        },
+        "events": [diag.event_summary(e) for e in db.events(rid)[: r["seq"]]],
+    }
+    try:
+        packet["checks"] = replay(packet)
+    except ValueError as exc:
+        raise HTTPException(409, "事件记录不完整，无法导出") from exc
+    return packet

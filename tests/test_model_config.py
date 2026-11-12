@@ -229,6 +229,8 @@ async def test_release_pins_waiting_run_then_rolls_back(monkeypatch):
     initial = config.listing(OWNER)
     draft = config.defaults()
     draft["roles"]["Coordinator"].update(model="v2", prompt="简洁解释")
+    original = draft["tool_policies"]["search_reviews"]["threshold"]
+    draft["tool_policies"]["search_reviews"]["threshold"] = 7
     key = config.save(config.Settings(**draft), OWNER)["id"]
     plan = trials.Trial(
         baseline=initial["active"],
@@ -279,6 +281,9 @@ async def test_release_pins_waiting_run_then_rolls_back(monkeypatch):
         assert old["model_name"] == "system-model" and old["status"] == "Completed"
         new = await finish(client, url, message(2, "已解决"))
         assert new["model_name"] == "v2" and new["status"] == "Completed"
+        for rid, threshold in [(first["run_id"], original), (new["run_id"], 7)]:
+            policy = store.read(rid)["agent"]["tool_policies"]["search_reviews"]
+            assert policy["threshold"] == threshold
         config.release(
             "initial", "rollback", config.Release(version=2, reason="回滚"), OWNER
         )

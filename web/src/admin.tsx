@@ -36,6 +36,7 @@ import {
 } from "lucide-react";
 import { Brand } from "./main";
 import Trace from "./trace";
+import ToolHealth, {tools as toolNames} from "./toolHealth";
 import Business from "./business";
 import { AgentConfigs, EvalCenter } from "./agents";
 import { Knowledge, Evaluations } from "./knowledge";
@@ -414,6 +415,7 @@ export type Fault = {
   code: string;
   message: string;
   source?: string;
+  tool?: string;
   impact: string;
   attempt?: number;
 };
@@ -552,7 +554,7 @@ export function Faults({ items }: { items: Fault[] }) {
               </td>
               <td data-label="角色 / 来源">
                 {e.role}
-                <small>{e.source || "未记录"}</small>
+                <small>{e.tool || e.source || "未记录"}</small>
               </td>
               <td data-label="尝试">
                 {e.attempt ? "第 " + e.attempt + " 次" : "未记录"}
@@ -690,6 +692,7 @@ function OverviewPanel({ data: d, range }: { data: Overview; range: string }) {
       <p className="note">
         耗时统计已完成和失败的运行，包含等待回答与停机时间。请求次数含重试。
       </p>
+      <ToolHealth />
       <section className="panel">
         <div className="panel-title">
           <h2>最近异常</h2>
@@ -845,11 +848,12 @@ function Report() {
                     title="所有错误类型"
                     options={page.codes || {}}
                   />
+                  <Filter name="tool" title="全部工具" options={toolNames} />
                   <Filter
                     name="role"
                     title="全部角色"
                     options={Object.fromEntries(
-                      ["Coordinator", "Product Search", "Review Search"].map(
+                      ["Coordinator", "Product Search", "Review Search", "Memory Agent"].map(
                         (x) => [x, x],
                       ),
                     )}

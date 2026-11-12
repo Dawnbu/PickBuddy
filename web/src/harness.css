@@ -1,0 +1,111 @@
+.ops .health,
+.ops .trace-replay {
+  margin: 16px 0;
+  padding: 18px 20px;
+  overflow-wrap: anywhere;
+}
+.ops .health .panel-title,
+.ops .trace-replay .panel-title {
+  padding: 0 0 12px;
+  border: 0;
+}
+.ops .health-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 185px), 1fr));
+  gap: 12px;
+  margin-bottom: 12px;
+}
+.ops .rerun {
+  border-top: 1px solid var(--edge);
+  margin-top: 14px;
+  padding-top: 12px;
+}
+.ops .rerun summary::before {
+  content: "▸ ";
+  color: var(--orange);
+}
+.ops .rerun[open] summary::before {
+  content: "▾ ";
+}
+.ops .rerun summary {
+  font-weight: 600;
+  cursor: pointer;
+}
+.ops .rerun select {
+  max-width: 100%;
+  min-width: 0;
+}
+.ops .rerun article,
+.ops .health article {
+  margin: 0;
+  border: 1px solid var(--edge);
+  border-radius: 10px;
+  padding: 14px;
+  font-size: 13px;
+}
+.ops .health article div,
+.ops .trace-steps {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.ops .health article span {
+  color: #197560;
+  font-size: 12px;
+}
+.ops .health article span.warn {
+  color: #b9451e;
+}
+.ops .health article p {
+  color: var(--quiet);
+  margin: 8px 0;
+}
+.ops .trace-replay .trace-steps {
+  justify-content: flex-start;
+  margin: 10px 0;
+}
+.ops .trace-steps input[type="range"] {
+  min-width: 100px;
+  flex: 1;
+  accent-color: var(--accent);
+  padding: 0;
+  cursor: pointer;
+}
+.ops .trace-replay p,
+.ops .trace-help {
+  font-size: 13px;
+  line-height: 1.65;
+  margin: 8px 0;
+  color: #555f71;
+  overflow-wrap: anywhere;
+}
+.ops .trace-help {
+  border-left: 3px solid #de7840;
+  padding-left: 10px;
+}
+.ops .trace-replay button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.ops .op-trail {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  font-size: 12px;
+}
+.ops .op-trail button {
+  color: var(--orange);
+  padding: 4px 0;
+}
+.ops .op-trail button[aria-current="true"] {
+  font-weight: 700;
+  color: var(--ink);
+}
+.ops .inspector .op-trail + dl {
+  margin-top: 12px;
+}
+.ops .metadata {
+  overflow-wrap: anywhere;
+}

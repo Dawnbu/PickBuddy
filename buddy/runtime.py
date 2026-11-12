@@ -4,6 +4,7 @@ import asyncio
 import json
 import logging
 import os
+import random
 import time
 from typing import Literal
 
@@ -12,6 +13,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from . import memory_agent, model
 from . import store as db
+from .tool_guard import Gate, Policy, ToolFault
 
 logger = logging.getLogger(__name__)
 
@@ -37,10 +39,18 @@ class Limit(Exception):
 
 
 class Runtime:
-    def __init__(self, domain, complete=model.complete):
+    def __init__(self, domain, complete=model.complete, *, replay=None):
+        self.replay = replay
+        self.store = replay if replay is not None else db
         self.domain = domain
         self.complete = complete
         self.running = {}
+        policy = Policy.load()
+        self.gates = {
+            tool: Gate(policy)
+            for tools in domain.permissions.values()
+            for tool in tools
+        }
         self.limits = {
             k: int(os.getenv("MAX_" + k.upper(), default))
             for k, default in {
@@ -68,11 +78,17 @@ class Runtime:
 
     async def run(self, rid):
         try:
-            r = db.read(rid)
+            r = self.store.read(rid)
             if r["state"] in db.TERMINAL or r["state"] == "WaitingUser":
                 return
             if r.get("profile") and any(t.get("inflight") for t in r["tasks"].values()):
-                db.stop(rid, "Failed", "个人 API 调用中断，请核对后重试")
+                self.store.stop(
+                    rid,
+                    "Failed",
+                    "个人 API 调用中断，请核对后重试",
+                    code="PERSONAL_API",
+                    source="model",
+                )
                 return
             if r["state"] != "Pending":
 
@@ -88,7 +104,17 @@ class Runtime:
                                 )
                     r["reserved"] = 0
 
-                db.update(rid, "recovery", "正在从上次保存的位置恢复", mutate=recover)
+                self.store.update(
+                    rid,
+                    "recovery",
+                    "正在从上次保存的位置恢复",
+                    mutate=recover,
+                    interrupted=[
+                        sub["operation"]
+                        for sub in r["tasks"].values()
+                        if "inflight" in sub and "operation" in sub
+                    ],
+                )
             remaining = (
                 self.limit(r, "seconds") - r["elapsed"] - (time.time() - r["clock"])
             )
@@ -97,12 +123,12 @@ class Runtime:
         except (db.Stale, db.Missing):
             pass
         except TimeoutError:
-            db.stop(
+            self.store.stop(
                 rid, "Failed", "研究时间已用尽", code="RUN_TIMEOUT", source="runtime"
             )
         except Exception as e:  # noqa: BLE001 - prevent an unhandled background failure.
             logger.error("run %s: %s", rid, type(e).__name__)
-            db.stop(
+            self.store.stop(
                 rid,
                 "Failed",
                 "执行中断，请重试",
@@ -122,7 +148,7 @@ class Runtime:
                 r["state"] = t["state"]
 
         try:
-            r = db.update(rid, "start", "正在执行研究任务", tid, start)
+            r = self.store.update(rid, "start", "正在执行研究任务", tid, start)
             while True:
                 t = r["tasks"][tid]
                 if t["state"] in db.TERMINAL or t["state"] == "WaitingUser":
@@ -149,11 +175,31 @@ class Runtime:
                     timeout = isinstance(error, (TimeoutError, httpx.TimeoutException))
                     code = source.upper() + ("_TIMEOUT" if timeout else "_UNAVAILABLE")
 
+                    context = {}
+                    if isinstance(error, ToolFault):
+                        context = dict(
+                            error.details,
+                            tool=t["pending"]["tool"],
+                            call=f"{tid}.{len(t.get('calls', [])) + 1}",
+                        )
+                        if not error.retryable:
+                            self.fail(
+                                rid,
+                                tid,
+                                "工具暂时不可用，保留已取得的资料",
+                                source="tool",
+                                code=error.code,
+                                retryable=False,
+                                **context,
+                            )
+                            return
+                    delay = random.randint(250, 450) if not t["attempt"] else 0
+
                     def retry(r, t):
                         r["reserved"] -= t.pop("inflight", 0)
                         t["attempt"] += 1
 
-                    r = db.update(
+                    r = self.store.update(
                         rid,
                         "retry",
                         "服务暂时不可用",
@@ -163,10 +209,12 @@ class Runtime:
                         source=source,
                         http_status=getattr(error, "status", None),
                         request_id=getattr(error, "request_id", None),
-                        retryable=True,
+                        retryable=bool(delay),
+                        backoff_ms=delay,
+                        **context,
                     )
-                    if r["tasks"][tid]["attempt"] <= 1:
-                        await asyncio.sleep(0.35)
+                    if delay and self.replay is None:
+                        await asyncio.sleep(delay / 1000)
                 except (
                     ValueError,
                     KeyError,
@@ -196,7 +244,7 @@ class Runtime:
                         )
                         t["observations"].append({"error": hint})
 
-                    r = db.update(
+                    r = self.store.update(
                         rid,
                         "rejected",
                         "已拒绝无效动作",
@@ -208,12 +256,14 @@ class Runtime:
                     )
                     if r["tasks"][tid]["invalid"] >= 2:
                         raise Limit("连续无效动作")
-                r = db.read(rid)
+                r = self.store.read(rid)
         except (db.Stale, db.Missing):
             return
         except (Limit, model.ModelUnavailable) as error:
             if str(error) in {"连续无效动作", "调用重试次数已用尽"}:
-                detail = {"error_seq": db.read(rid)["tasks"][tid].get("last_error")}
+                detail = {
+                    "error_seq": self.store.read(rid)["tasks"][tid].get("last_error")
+                }
             elif isinstance(error, model.ModelUnavailable):
                 detail = {
                     "code": error.code,
@@ -224,7 +274,8 @@ class Runtime:
             else:
                 detail = {"code": "BUDGET_EXCEEDED", "source": "runtime"}
             if isinstance(error, model.ModelUnavailable) and r.get("profile"):
-                db.stop(rid, "Failed", str(error), **detail)
+                detail["code"] = "PERSONAL_API"
+                self.store.stop(rid, "Failed", str(error), **detail)
             else:
                 self.fail(rid, tid, str(error), **detail)
         except Exception as error:  # noqa: BLE001 - isolate failures from siblings.
@@ -240,7 +291,7 @@ class Runtime:
 
     def fail(self, rid, tid, reason, **details):
         if tid == "root":
-            db.stop(rid, "Failed", reason, **details)
+            self.store.stop(rid, "Failed", reason, **details)
             return
 
         def fail_task(r, t):
@@ -248,7 +299,7 @@ class Runtime:
             t.update(state="Failed", ended=time.time())
             r["gaps"].append(t["role"] + " · " + reason)
 
-        db.update(rid, "failure", reason, tid, fail_task, **details)
+        self.store.update(rid, "failure", reason, tid, fail_task, **details)
 
     def reserve(self, r, t, kind, cost):
         if r[kind] >= self.limit(r, kind):
@@ -301,11 +352,20 @@ class Runtime:
         if tid == "root" and "memory_epoch" in r:
             instructions += memory_agent.INSTRUCTION
         context = domain.context(r, t)
-        if not r.get("profile") and any("kb" in x for x in r["evidence"].values()):
+        if (
+            self.replay is None
+            and not r.get("profile")
+            and any("kb" in x for x in r["evidence"].values())
+        ):
             from .knowledge import hydrate
 
             hydrate(context)
-        if tid == "root" and r.get("article") and not r.get("profile"):
+        if (
+            self.replay is None
+            and tid == "root"
+            and r.get("article")
+            and not r.get("profile")
+        ):
             from .community import reference
 
             with db.engine.connect() as c:
@@ -321,9 +381,20 @@ class Runtime:
         def begin(r, t):
             self.reserve(r, t, "models", cost)
 
-        db.update(rid, "model_start", "正在分析资料", tid, begin)
+        self.store.update(
+            rid,
+            "model_start",
+            "正在分析资料",
+            tid,
+            begin,
+            model_target="personal" if r.get("profile") else "system",
+            context_chars=len(json.dumps(context, ensure_ascii=False)),
+            evidence_count=len(r["evidence"]),
+        )
         async with asyncio.timeout(35):
-            if r.get("profile"):
+            if self.replay is not None:
+                raw, used, *usage = self.replay.model(tid)
+            elif r.get("profile"):
                 from .profiles import complete
 
                 p = r["profile"]
@@ -346,6 +417,12 @@ class Runtime:
             r["tokens"] += used if used is not None else cost
             if used is None:
                 r["estimated"] = True
+            if "frozen" in r:
+                r["frozen"]["actions"].setdefault(tid, []).append(
+                    a.model_dump(exclude={"memory_candidates"}, exclude_defaults=True)
+                    if a
+                    else None
+                )
             if a:
                 if (
                     tid == "root"
@@ -364,7 +441,7 @@ class Runtime:
                     )[:6]
                 t.update(pending=a.model_dump(exclude={"memory_candidates"}), attempt=0)
 
-        db.update(
+        self.store.update(
             rid,
             "decision",
             "完成一次判断",
@@ -425,7 +502,7 @@ class Runtime:
                 t.update(children=children, pending=None, state="WaitingChildren")
                 r["state"] = "WaitingChildren"
 
-            db.update(
+            self.store.update(
                 rid,
                 "delegate",
                 "正在补充查证" if r["batches"] else "正在查找选购依据",
@@ -446,7 +523,7 @@ class Runtime:
                     elapsed=r["elapsed"] + time.time() - r["clock"],
                 )
 
-            db.update(rid, "question", "有一个问题需要确认", tid, wait)
+            self.store.update(rid, "question", "有一个问题需要确认", tid, wait)
         else:
             if not a.text:
                 raise ValueError()
@@ -465,7 +542,7 @@ class Runtime:
                     state="Completed", summary=a.text, pending=None, ended=time.time()
                 )
 
-            db.update(
+            self.store.update(
                 rid, "finish", "研究完成" if tid == "root" else "检索完成", tid, finish
             )
 
@@ -479,18 +556,28 @@ class Runtime:
         def begin(r, t):
             self.reserve(r, t, "tools", 0)
 
-        db.update(
-            rid,
-            "tool_start",
-            "正在查证资料",
-            tid,
-            begin,
-            tool=a.tool,
-            args=a.args,
-            call=call,
-        )
-        async with asyncio.timeout(8):
-            items = await asyncio.to_thread(self.domain.execute, a.tool, a.args, r)
+        def record(info):
+            self.store.update(
+                rid,
+                "tool_start",
+                "正在查证资料",
+                tid,
+                begin,
+                tool=a.tool,
+                args=a.args,
+                call=call,
+                **info,
+            )
+
+        policy = r.get("agent", {}).get("tool_policies", {}).get(a.tool)
+        if self.replay is not None:
+            items, circuit = self.replay.tool(tid, a, r, record, policy)
+        else:
+            items, circuit = await self.gates[a.tool].execute(
+                lambda: self.domain.execute(a.tool, a.args, r),
+                record,
+                Policy(**policy) if policy else None,
+            )
 
         def commit(r, t):
             t.pop("inflight")
@@ -500,7 +587,7 @@ class Runtime:
             )
             t.update(pending=None, attempt=0)
 
-        db.update(
+        self.store.update(
             rid,
             "tool_result",
             f"已查到 {len(items)} 条记录",
@@ -509,7 +596,13 @@ class Runtime:
             tool=a.tool,
             call=call,
             ids=[e["id"] for e in items],
+            circuit_after=circuit,
             **({"retrieval": r["_retrieval"]} if "_retrieval" in r else {}),
+            **(
+                {"code": "RETRIEVAL_DEGRADED"}
+                if r.get("_retrieval", {}).get("degraded")
+                else {}
+            ),
         )
 
     async def join(self, rid, r, t):
@@ -531,4 +624,4 @@ class Runtime:
                 )
             r["state"] = t["state"] = "Running"
 
-        db.update(rid, "join", "正在核对规格与证据", mutate=merge)
+        self.store.update(rid, "join", "正在核对规格与证据", mutate=merge)

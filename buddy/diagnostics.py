@@ -1,4 +1,4 @@
-"""Read models for v0.1 and v0.1.1 events. Never return raw event data."""
+"""Read models for current and legacy events. Never return raw event data."""
 
 import json
 import os
@@ -13,6 +13,14 @@ CODES = {
     "MODEL_UPSTREAM": "模型服务响应异常",
     "MODEL_TIMEOUT": "模型请求超时",
     "MODEL_UNAVAILABLE": "模型连接中断",
+    "TOOL_RATE_LIMIT": "工具调用过于频繁",
+    "TOOL_INTERNAL": "工具内部执行异常",
+    "TOOL_REJECTED": "工具请求被上游拒绝",
+    "TOOL_BUSY": "工具并发已满",
+    "TOOL_CIRCUIT_OPEN": "工具熔断保护中",
+    "RETRIEVAL_DEGRADED": "口碑检索部分通道不可用",
+    "MEMORY_UNAVAILABLE": "记忆查询暂不可用",
+    "PERSONAL_API": "个人模型服务不可用",
     "TOOL_TIMEOUT": "工具调用超时",
     "TOOL_UNAVAILABLE": "工具暂时不可用",
     "TOOL_ARGUMENT": "工具参数无效",
@@ -52,6 +60,12 @@ def clean(value):
         for key in (
             "RAG_JUDGE_KEY",
             "ARK_API_KEY",
+            "PROFILE_MASTER_KEY",
+            *(
+                f"AGENT_{name}_KEY"
+                for name in os.getenv("AGENT_PROVIDERS", "").split(",")
+                if name.isidentifier()
+            ),
             "VIKING_ACCESS_KEY",
             "VIKING_SECRET_KEY",
             "PG_PASSWORD",
@@ -138,15 +152,60 @@ def impact(status, recovered):
     )
 
 
+def advice(code):
+    if code == "TOOL_REJECTED":
+        return "上游拒绝请求。核对 HTTP 状态、参数、服务权限与配置。修正后重新提交。"
+    if code == "TOOL_INTERNAL":
+        return "工具内部异常未自动重试。按操作编号定位异常类型和工具输入，修复后用隔离样本复测。"
+    if code == "TOOL_CIRCUIT_OPEN":
+        return "查看工具健康和此前连续错误。冷却后下一次请求自动探测，无需手动重置。"
+    if code in ("TOOL_RATE_LIMIT", "TOOL_BUSY"):
+        return "对照当时的并发和近一秒调用量，排查突发流量、慢调用和重复补查。负载恢复后再发起研究。"
+    if code in ("TOOL_UNAVAILABLE", "TOOL_TIMEOUT", "RETRIEVAL_DEGRADED"):
+        return "核查对应工具、数据源与连接池。口碑检索还需检查向量和关键词通道。按操作编号核对重试结果，缺口未消除时待服务恢复后重查。"
+    if code in ("MODEL_AUTH", "MODEL_CONFIG", "PERSONAL_API"):
+        return "检查当时的配置版本、模型权限和凭据。个人接口由本人核对用量和连接，切勿自动补发。"
+    if code.startswith("MODEL_"):
+        return "检查模型服务状态、配额和请求时延。核对同一操作后续尝试，确认计费后再决定是否重试。"
+    if code == "MEMORY_UNAVAILABLE":
+        return "检查记忆服务和授权状态。本次只使用可核实的条件。"
+    if code in ("BUDGET_EXCEEDED", "RUN_TIMEOUT"):
+        return "对照预算和最慢调用，检查重复检索及补查次数。缩小任务范围后重试。"
+    if code in (
+        "INVALID_ACTION",
+        "TOOL_ARGUMENT",
+        "INVALID_REFERENCE",
+        "PERMISSION_DENIED",
+    ):
+        return (
+            "核对上一步模型动作、工具权限、参数和引用归属。用相同版本的模拟任务做回归。"
+        )
+    return "按 Run ID 和事件序号查服务日志，确认是否已终止。只对未完成的任务人工重查。"
+
+
 def event_summary(e):
     result = pick(
         e,
         "seq at kind task status operation_id attempt duration_ms source action tool call tokens input_tokens output_tokens error_seq depth hits",
     )
+    result.update(
+        pick(
+            e,
+            "task_state usage gate stale_generation admission streak circuit_after backoff_ms retryable model_target context_chars evidence_count interrupted http_status",
+        )
+    )
+    if e.get("upstream_status"):
+        result["http_status"] = e["upstream_status"]
+    if e.get("retrieval"):
+        result["degraded"] = [
+            route
+            for route in e["retrieval"].get("degraded", [])
+            if route in ("dense", "sparse")
+        ]
     if "ids" in e:
         result["count"] = len(e["ids"])
     if code := event_code(e):
-        result.update(code=code, message=CODES[code])
+        result.update(code=code, message=CODES[code], advice=advice(code))
     return result
 
 
@@ -182,7 +241,14 @@ def expanded(r, events, section, seq):
                 code=code,
                 message=CODES[code],
                 role=task["role"],
-                impact=impact(r["state"], recovered or task["state"] == "Completed")
+                impact=impact(
+                    r["state"],
+                    recovered
+                    or (
+                        task["state"] == "Completed"
+                        and code not in {"MEMORY_UNAVAILABLE", "RETRIEVAL_DEGRADED"}
+                    ),
+                )
                 if operation or code != "UNKNOWN"
                 else "unknown",
                 attempts=max((x.get("attempt", 1) for x in related), default=None),
