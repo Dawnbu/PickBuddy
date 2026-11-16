@@ -293,7 +293,11 @@ def save(c, r, kind, label, tid="root", **details):
     if kind in {"accepted", "delegate", "question"} or r["state"] in TERMINAL:
         revision(c, r)
     if kind == "question" or r["state"] in TERMINAL:
-        if "memory_epoch" in r and (kind == "question" or r["state"] == "Completed"):
+        if (
+            not r.get("regenerated")
+            and "memory_epoch" in r
+            and (kind == "question" or r["state"] == "Completed")
+        ):
             from .memory_agent import enqueue
 
             enqueue(c, r)
@@ -320,7 +324,7 @@ def lock_run(c, rid, owner=None):
 def update(rid, kind, label, tid="root", mutate=None, **details):
     with engine.begin() as c:
         s, r = lock_run(c, rid)
-        if kind == "model_start" and not c.scalar(
+        if kind in ("model_start", "summary_start") and not c.scalar(
             text("""SELECT 1 FROM users
             WHERE id=:id AND enabled AND consent_version=:v AND revoked_at IS NULL"""),
             {"id": s.owner_id, "v": NOTICE},
@@ -390,7 +394,7 @@ def submit(sid, msg, initial, owner):
             msg.model_dump(
                 exclude={
                     k
-                    for k in ("ignore_memory", "article", "selection")
+                    for k in ("ignore_memory", "article", "selection", "target")
                     if getattr(msg, k, None) is None
                 }
             ),
@@ -435,6 +439,13 @@ def submit(sid, msg, initial, owner):
             if prev
             else None
         )
+        original = None
+        regenerate = msg.kind == "regenerate"
+        if msg.target:
+            from .answers import revise
+
+            original = old
+            old = revise(c, sid, original, msg)
         cancel = None
         waiting = old and old["state"] not in TERMINAL
         if (msg.kind == "replace" and not waiting) or (
@@ -452,6 +463,10 @@ def submit(sid, msg, initial, owner):
             if prev != msg.reply_to or old["state"] != "WaitingUser":
                 raise Conflict()
             r = old
+            r.pop("regenerated", None)
+            r.setdefault("dialogue", []).append(
+                [r.get("delta", {}).get("text", r["input"]), r["question"]]
+            )
             if msg.kind == "skip":
                 r["skipped"] = old["question"]
             r["input"] += "\n" + msg.text
@@ -493,6 +508,20 @@ def submit(sid, msg, initial, owner):
         if not msg.reply_to:
             from .agent_config import active
 
+            if original:
+                r["turn"] = original.get("turn", original["id"])
+                r["article"] = original.get("article")
+                r["dialogue"] = original.get("dialogue", [])
+                r["regenerated"] = regenerate
+                if r["dialogue"]:
+                    r["input"] = "\n".join([q for q, _ in r["dialogue"]] + [msg.text])
+                    r["tasks"]["root"]["goal"] = r["input"]
+                    r["tasks"]["root"]["observations"] = [
+                        {"question": answer} for _, answer in r["dialogue"]
+                    ]
+                if original.get("skipped") and regenerate:
+                    r["skipped"] = original["skipped"]
+
             config = active(c)
             r.update(
                 agent=config.settings,
@@ -519,13 +548,22 @@ def submit(sid, msg, initial, owner):
                     r["previous"] = ""
         from .memory_agent import prepare
 
-        local_catalog.bind(c, r, old, msg.text)
+        local_catalog.bind(c, r, old, r["input"] if original else msg.text)
         prepare(c, owner, r, old, msg)
         if r.get("memory_command"):
             r["delta"] = {"kind": msg.kind, "text": msg.text, "changes": {}}
             r["locked"] = False
         else:
+            if original:
+                for question, _ in r["dialogue"]:
+                    shopping.apply_input(
+                        r, msg.model_copy(update={"kind": "message", "text": question})
+                    )
             shopping.apply_input(r, msg)
+        from .conversation import inherit
+
+        if not msg.reply_to:
+            inherit(c, owner, r, old, original)
         append(c, r, msg.kind, msg.text)
         c.execute(
             text("""UPDATE sessions SET current_run=:rid,version=:v,last_message_at=now(),

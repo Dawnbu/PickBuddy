@@ -191,7 +191,7 @@ def event_summary(e):
     result.update(
         pick(
             e,
-            "task_state usage gate stale_generation admission streak circuit_after backoff_ms retryable model_target context_chars evidence_count interrupted http_status",
+            "task_state usage gate stale_generation admission streak circuit_after backoff_ms retryable model_target context_chars before_chars deduplicated recent_turns summary_chars summary_status evidence_count interrupted http_status",
         )
     )
     if e.get("upstream_status"):

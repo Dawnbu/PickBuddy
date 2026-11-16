@@ -75,6 +75,7 @@ class Sandbox:
     def __init__(self, original, events):
         self.events = []
         self.missing = ""
+        self.summary = original["frozen"].get("summary")
         self.models = defaultdict(deque)
         self.tools = defaultdict(deque)
         self.actions = {

@@ -12,7 +12,7 @@ from psycopg.types.json import Jsonb
 from pydantic import Field
 from sqlalchemy import text
 
-from . import agent_config, auth, operations
+from . import agent_config, auth, bad_cases, operations
 from . import store as db
 from .accounts import Body
 
@@ -33,9 +33,16 @@ def plan_for(c, body):
     from .agent_eval import CASES
 
     keys = [body.baseline] + ([body.candidate] if body.candidate else [])
-    if len(set(keys)) != len(keys) or (body.sample and body.sample not in CASES):
+    scripts = (
+        bad_cases.scripts(c, body.sample)
+        if body.sample == "regression" or body.sample.startswith("bc-")
+        else {}
+    )
+    if len(set(keys)) != len(keys) or (
+        body.sample and not scripts and body.sample not in CASES
+    ):
         raise HTTPException(422, "请检查题号和配置版本")
-    cases = [body.sample] if body.sample else list(CASES)
+    cases = list(scripts) or ([body.sample] if body.sample else list(CASES))
     configs = {
         key: db.row(
             c, "SELECT settings FROM agent_configs WHERE id=:key", key=key
@@ -49,13 +56,15 @@ def plan_for(c, body):
     ):
         raise HTTPException(409, "有模型服务未配置凭据")
     maximum = sum(cfg["limits"]["models"] for cfg in configs.values()) * sum(
-        3 if k == "decision" else 2 for k in cases
+        len(scripts[k]["turns"]) if scripts else 3 if k == "decision" else 2
+        for k in cases
     )
     return {
         "keys": keys,
         "cases": cases,
         "live": body.live,
-        "suite": SUITE,
+        "suite": bad_cases.SUITE if scripts else SUITE,
+        "scripts": scripts,
         "max_calls": maximum if body.live else 0,
         "limit": body.call_limit,
         "used": 0,
@@ -66,7 +75,9 @@ def plan_for(c, body):
 def estimate(body: Trial, session: auth.Admin):
     auth.require(session, "operator", sensitive=True)
     with db.engine.connect() as c:
-        return plan_for(c, body)
+        plan = plan_for(c, body)
+        plan.pop("scripts")
+        return plan
 
 
 @router.post("")
@@ -75,13 +86,19 @@ def launch(body: Trial, session: auth.Admin):
     with db.engine.begin() as c:
         auth.validate(c, session, writing=True)
         plan = plan_for(c, body)
+        scripts = plan.pop("scripts")
         if body.live and (not body.confirm or not body.call_limit):
             raise HTTPException(422, "请明确确认云端费用并设置调用上限")
         key = db.uid()
         c.execute(
-            text("""INSERT INTO agent_trials(id,actor,plan,state)
-                 VALUES(:key,:actor,:plan,'queued')"""),
-            {"key": key, "plan": Jsonb(plan), "actor": session["username"]},
+            text("""INSERT INTO agent_trials(id,actor,plan,state,scripts)
+                 VALUES(:key,:actor,:plan,'queued',:scripts)"""),
+            {
+                "key": key,
+                "plan": Jsonb(plan),
+                "actor": session["username"],
+                "scripts": Jsonb(scripts),
+            },
         )
         operations.audit(c, session["username"], "agent.evaluate", key, after=plan)
         return {"id": key}
@@ -100,7 +117,19 @@ def listing(session: auth.Admin):
             .mappings()
             .all()
         )
-    return {"items": rows, "cases": CASES}
+        regression = (
+            {
+                "bc-" + item.id: item.category + " · " + item.id[:7]
+                for item in c.execute(
+                    text(
+                        "SELECT id,category FROM bad_cases WHERE script IS NOT NULL ORDER BY created_at"
+                    )
+                )
+            }
+            if session["sensitive"] and session["role"] in {"operator", "owner"}
+            else {}
+        )
+    return {"items": rows, "cases": CASES, "regression": regression}
 
 
 def reports(row):
@@ -184,7 +213,9 @@ def control(key: str, body: Control, session: auth.Admin):
             operations.check(state in ("queued", "running"))
             state = "pausing" if state == "running" else "paused"
         else:
-            operations.check(state == "paused" and plan["suite"] == SUITE)
+            operations.check(
+                state == "paused" and plan["suite"] in (SUITE, bad_cases.SUITE)
+            )
             if body.extra:
                 operations.check(body.confirm and plan["limit"] + body.extra <= 12000)
                 plan["limit"] += body.extra
@@ -233,9 +264,13 @@ def process():
         config = db.row(
             c, "SELECT settings FROM agent_configs WHERE id=:id", id=key
         ).settings
-        turns_count = 3 if case == "decision" else 2
+        script = row.scripts.get(case)
+        turns_count = len(script["turns"]) if script else 3 if case == "decision" else 2
         reserve = turns_count * config["limits"]["models"] if plan["live"] else 0
-        if plan["suite"] != SUITE or plan["used"] + reserve > plan["limit"]:
+        if (
+            plan["suite"] != (bad_cases.SUITE if script else SUITE)
+            or plan["used"] + reserve > plan["limit"]
+        ):
             c.execute(
                 text(
                     "UPDATE agent_trials SET state='paused',error='题集已变更或剩余调用额度不足' WHERE id=:id"
@@ -253,7 +288,7 @@ def process():
         output = subprocess.run(
             [sys.executable, "-m", "buddy.agent_eval", "--case"],
             input=json.dumps(
-                {"config": config, "case": case, "live": plan["live"]}
+                {"config": config, "case": case, "live": plan["live"], "script": script}
             ).encode(),
             capture_output=True,
             check=True,
@@ -286,6 +321,12 @@ def process():
                 "error": error,
             },
         )
+        if (
+            final == "done"
+            and plan["suite"] == bad_cases.SUITE
+            and not plan.get("interrupted")
+        ):
+            bad_cases.finish(c, row)
     return True
 
 

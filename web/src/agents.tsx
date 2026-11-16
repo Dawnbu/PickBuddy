@@ -1,6 +1,7 @@
 import { useContext, useEffect, useState, type ReactNode } from "react";
 import { Access, api } from "./admin";
 import { tools as toolLabels, type Gate } from "./toolHealth";
+import BadCases, { Collect } from "./badCases";
 import "./agents.css";
 
 type Policy = Gate["policy"];
@@ -61,7 +62,11 @@ type Trial = {
   created_at: string;
   error: string;
 };
-type Index = { items: Trial[]; cases: Record<string, string> };
+type Index = {
+  regression: Record<string, string>;
+  items: Trial[];
+  cases: Record<string, string>;
+};
 type Turn = {
   question: string;
   expected?: [string[], string];
@@ -489,11 +494,18 @@ export function AgentConfigs() {
 }
 
 export function EvalCenter({ children }: { children: ReactNode }) {
-  const agent = new URLSearchParams(location.search).get("tab") === "agent";
+  const tab = new URLSearchParams(location.search).get("tab");
+  const agent = tab === "agent";
+  const user = useContext(Access);
+  const allowed = user.sensitive && ["operator", "owner"].includes(user.role);
+  const cases = allowed && tab === "cases";
   return (
     <>
       <div className="agent-tabs">
-        <a aria-current={!agent ? "page" : undefined} href="/admin/evaluations">
+        <a
+          aria-current={!agent && !cases ? "page" : undefined}
+          href="/admin/evaluations"
+        >
           RAG 评测
         </a>
         <a
@@ -502,8 +514,16 @@ export function EvalCenter({ children }: { children: ReactNode }) {
         >
           Agent 端到端
         </a>
+        {allowed && (
+          <a
+            aria-current={cases ? "page" : undefined}
+            href="/admin/evaluations?tab=cases"
+          >
+            失败案例
+          </a>
+        )}
       </div>
-      {agent ? <Trials /> : children}
+      {agent ? <Trials /> : cases ? <BadCases /> : children}
     </>
   );
 }
@@ -516,7 +536,9 @@ function Trials() {
     [requestedCandidate, setCandidate] = useState(
       new URLSearchParams(location.search).get("candidate") || "",
     ),
-    [sample, setSample] = useState(""),
+    [sample, setSample] = useState(
+      new URLSearchParams(location.search).get("sample") || "",
+    ),
     [live, toggle] = useState(false);
   async function refresh(key: string) {
     const index = await api<Index>(trials);
@@ -528,7 +550,9 @@ function Trials() {
     }
   }
   useEffect(() => {
-    void action(() => refresh(""));
+    void action(() =>
+      refresh(new URLSearchParams(location.search).get("report") || ""),
+    );
   }, []);
   useEffect(() => {
     if (
@@ -638,6 +662,18 @@ function Trials() {
                   <option value="">
                     全部 {Object.keys(list.cases).length} 题
                   </option>
+                  {Object.keys(list.regression).length > 0 && (
+                    <optgroup label="失败案例">
+                      <option value="regression">
+                        全部回归 · {Object.keys(list.regression).length} 题
+                      </option>
+                      {Object.entries(list.regression).map(([k, v]) => (
+                        <option key={k} value={k}>
+                          {v}
+                        </option>
+                      ))}
+                    </optgroup>
+                  )}
                   {Object.entries(list.cases).map(([k, v]) => (
                     <option key={k} value={k}>
                       {v}
@@ -656,6 +692,9 @@ function Trials() {
                 </select>
               </label>
             </div>
+            {(sample === "regression" || sample.startsWith("bc-")) && (
+              <p>失败案例回归使用独立题集。结果不计入七题发布基准。</p>
+            )}
             {candidate && <pre>{delta.join("\n") || "参数一致"}</pre>}
             <div className="kbline">
               <span>
@@ -694,6 +733,7 @@ function Trials() {
             {list.items.map((t) => (
               <option key={t.id} value={t.id}>
                 {stamp(t.created_at)} · {t.plan.live ? "真实" : "模拟"} ·{" "}
+                {t.plan.suite === "regression-v1" ? "回归 · " : ""}
                 {states[t.state]} · {t.id.slice(0, 7)}
               </option>
             ))}
@@ -784,8 +824,12 @@ function Trials() {
                 return (
                   <details key={code}>
                     <summary>
-                      {list.cases[code]}　{status.join(" → ")}
+                      {list.cases[code] || list.regression[code] || code}　
+                      {status.join(" → ")}
                     </summary>
+                    {detail.state === "done" && status.includes("失败") && (
+                      <Collect id={detail.id} sample={code} />
+                    )}
                     {tasks.map(
                       (task, i) =>
                         task && (

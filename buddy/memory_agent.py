@@ -85,6 +85,16 @@ def prepare(c, uid, r, old, msg):
             memory_ready=True,
         )
         return
+    if msg.reply_to and (changed or ignore):
+        for key in (
+            "recent",
+            "pending_history",
+            "summary",
+            "history_docs",
+            "history_refs",
+            "dialogue",
+        ):
+            r.pop(key, None)
     if had or changed:
         r.update(previous="", pending_needs={}, cache={})
         if msg.reply_to:
@@ -164,7 +174,7 @@ def valid(c, uid, r):
     )
     if not state or not state.enabled or state.epoch != r["memory_epoch"]:
         return False
-    refs = r.get("memory_refs", {})
+    refs = {**r.get("history_refs", {}), **r.get("memory_refs", {})}
     if not refs:
         return True
     items = c.execute(
@@ -368,7 +378,7 @@ async def recall(runtime, r):
 
 def candidates(r):
     message = r["delta"]["text"]
-    if r["delta"]["kind"] not in ("message", "reply", "replace") or re.search(
+    if r["delta"]["kind"] not in ("message", "reply", "replace", "edit") or re.search(
         FORGET + "|" + RECALL, message
     ):
         return []
@@ -396,7 +406,7 @@ def enqueue(c, r):
     c.execute(
         text("""INSERT INTO memory_jobs(message_id,owner_id,epoch,spans)
         SELECT m.id,s.owner_id,:epoch,CAST(:spans AS jsonb) FROM messages m JOIN sessions s ON s.id=m.sid
-        WHERE m.rid=:rid AND m.version=:v AND m.kind IN ('message','reply','replace')
+        WHERE m.rid=:rid AND m.version=:v AND m.kind IN ('message','reply','replace','edit')
         ON CONFLICT DO NOTHING"""),
         {
             "rid": r["id"],

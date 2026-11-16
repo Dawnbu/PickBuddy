@@ -20,6 +20,7 @@ from . import (
     agent_config,
     agent_trials,
     auth,
+    bad_cases,
     business,
     community,
     diagnostics,
@@ -56,7 +57,7 @@ async def lifespan(app):
     await asyncio.gather(*tasks, return_exceptions=True)
 
 
-app = FastAPI(title="PickBuddy", version="0.3.4", lifespan=lifespan)
+app = FastAPI(title="PickBuddy", version="0.3.5", lifespan=lifespan)
 app.add_middleware(
     TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost", "testserver"]
 )
@@ -178,7 +179,10 @@ class Message(Body):
     request_id: str = Field(min_length=1, max_length=100)
     version: int = Field(ge=0)
     reply_to: str | None = None
-    kind: Literal["message", "reply", "replace", "skip", "edit_needs"] = "message"
+    target: str | None = None
+    kind: Literal[
+        "message", "reply", "replace", "skip", "edit_needs", "edit", "regenerate"
+    ] = "message"
     article: community.Reference | None = None
     ignore_memory: bool | None = None
     selection: int | None = Field(None, ge=0)
@@ -186,6 +190,10 @@ class Message(Body):
 
     @model_validator(mode="after")
     def validate_kind(self):
+        if (self.kind in {"edit", "regenerate"}) != bool(self.target):
+            raise ValueError()
+        if self.target and (self.article or self.ignore_memory is not None):
+            raise ValueError()
         if (self.kind in {"reply", "skip"}) != bool(self.reply_to):
             raise ValueError()
         if self.kind == "edit_needs":
@@ -194,7 +202,9 @@ class Message(Body):
             shopping.Needs.model_validate(self.changes, strict=True)
             if any(isinstance(x, str) and not x.strip() for x in self.changes.values()):
                 raise ValueError()
-        elif self.changes or (bool(self.text.strip()) == (self.kind == "skip")):
+        elif self.changes or (
+            bool(self.text.strip()) == (self.kind in {"skip", "regenerate"})
+        ):
             raise ValueError()
         return self
 
@@ -331,6 +341,7 @@ async def status(uid: str, body: operations.Status, session: auth.Owner):
 app.include_router(profiles.router)
 app.include_router(agent_config.router)
 app.include_router(agent_trials.router)
+app.include_router(bad_cases.router)
 app.include_router(operations.router)
 app.include_router(operations.inbox)
 app.include_router(accounts.router)

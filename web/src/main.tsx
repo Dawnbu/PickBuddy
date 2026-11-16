@@ -14,6 +14,9 @@ import {
   Wallet,
   Scale,
   RefreshCw,
+  Pencil,
+  ChevronLeft,
+  ChevronRight,
   FlaskConical,
   LoaderCircle,
 } from "lucide-react";
@@ -127,8 +130,11 @@ type Message = {
   version: number;
   body: string;
   view: Run | null;
+  alternatives?: string[];
+  prefix?: [string,string][];
 };
 type Action = {
+  target?: string;
   article?: Pick<Article, "id" | "version">;
   ignore_memory?: boolean;
   kind: string;
@@ -685,6 +691,43 @@ function App() {
     </div>
   );
 }
+function EarlierAnswers({ ids }: { ids: string[] }) {
+  const [run, show] = useState<Run>(),
+    [error, warn] = useState("");
+  async function inspect(id: string) {
+    try {
+      warn("");
+      show(await request<Run>("/runs/" + id));
+    } catch (e) {
+      warn((e as Error).message);
+    }
+  }
+  return (
+    <details className="past-answers">
+      <summary>查看其他回答（{ids.length}）</summary>
+      <div className="answer-actions">
+        {ids.map((id, i) => (
+          <button
+            key={id}
+            aria-pressed={run?.run_id === id}
+            onClick={() => inspect(id)}
+          >
+            备选 {i + 1}
+          </button>
+        ))}
+        <small>仅供回看，不改变后续对话</small>
+      </div>
+      {error && <p role="alert">{error}</p>}
+      {run && (
+        <>
+          <div className="user">{run.input}</div>
+          <Result key={run.run_id} run={run} />
+        </>
+      )}
+    </details>
+  );
+}
+
 function Chat({
   reference,
   detach,
@@ -715,6 +758,9 @@ function Chat({
   refreshList: () => void;
 }) {
   const [unsaved, keepEdit] = useState<Partial<Needs>>();
+  const [variants, setVariants] = useState<string[]>([]);
+  const [canRevise, allowRevise] = useState(false);
+  const [editQuestion, revise] = useState<{id:string; text:string}>();
   const [messages, update] = useState<Message[]>([]),
     [current, snapshot] = useState<Run>();
   const [loading, load] = useState(!!sid),
@@ -729,6 +775,23 @@ function Chat({
     waiting = current?.status === "WaitingUser";
   const model = useModelChoice(sid, !!user, !!busy || waiting || sending || loading, warn);
   const latest = messages.at(-1);
+  const question = messages.at(-2);
+  const index = variants.indexOf(current?.run_id || "");
+  const ended = !!current && !busy && !waiting && !!latest?.view;
+  async function switchAnswer(rid: string) {
+    if (!current || !ended || sending || !rid) return;
+    block(true);
+    warn("");
+    try {
+      await request(root + "/answer", { rid, version: current.version });
+      revise(undefined);
+    } catch (e) {
+      warn((e as Error).message);
+    } finally {
+      await refresh();
+      block(false);
+    }
+  }
   const first = messages.at(0)?.ordinal;
   const root = "/sessions/" + sid;
   async function refresh(scroll = false) {
@@ -743,28 +806,30 @@ function Chat({
         return;
       }
       const run = await request<Run>("/runs/" + meta.current_run);
-      const data = await request<{ items: Message[]; has_more: boolean }>(
+      const data = await request<{ items: Message[]; has_more: boolean; variants: string[]; can_revise: boolean }>(
         root + "/messages",
       );
       if (gen !== generation.current) return;
       const last = data.items.at(-1);
-      if (last && last.version > run.version) {
+      if (last && (last.version > run.version || (last.view && last.view.run_id !== run.run_id))) {
         void refresh(scroll);
         return;
       }
       const view = last?.view || run;
-      snapshot(view);
+      snapshot({...view, version: meta.version});
+      setVariants(data.variants);
+      allowRevise(data.can_revise);
       label("");
       load(false);
       update((old) => {
-        if (!old.length || old.at(-1)!.ordinal + 1 < data.items[0]?.ordinal)
+        if (data.variants.length > 1 || !old.length || old.at(-1)!.ordinal + 1 < data.items[0]?.ordinal)
           return data.items;
         return [
           ...old.filter((x) => x.ordinal < data.items[0]?.ordinal),
           ...data.items,
         ];
       });
-      if (!first) older(data.has_more);
+      if (!first || data.variants.length > 1) older(data.has_more);
       if (scroll)
         requestAnimationFrame(() =>
           window.scrollTo(0, document.body.scrollHeight),
@@ -878,6 +943,7 @@ function Chat({
       if (!alive.current) return;
       pending.delete(sid);
       if (!action) setDraft("");
+      revise(undefined);
       keepEdit(undefined);
       change(false);
       if (sid) await refresh(true);
@@ -939,31 +1005,141 @@ function Chat({
           )}
           {messages.map((m) =>
             m.view ? (
-              <Result
-                key={m.id}
-                run={m.view}
-                mid={m.id}
-                ignore={
-                  latest === m && !sending && !waiting && !busy
-                    ? () =>
-                        send({
-                          kind: "message",
-                          text: "请按当前明确的需求重新选购，本次忽略长期记忆。",
-                          ignore_memory: true,
-                        })
-                    : undefined
-                }
-                edit={
-                  latest === m && !sending
-                    ? (changes) => send({ kind: "edit_needs", changes })
-                    : undefined
-                }
-              />
+              <div key={m.id}>
+                <Result
+                  run={m.view}
+                  mid={m.id}
+                  ignore={
+                    latest === m && !sending && !waiting && !busy
+                      ? () =>
+                          send({
+                            kind: "message",
+                            text: "请按当前明确的需求重新选购，本次忽略长期记忆。",
+                            ignore_memory: true,
+                          })
+                      : undefined
+                  }
+                  edit={
+                    latest === m && !sending
+                      ? (changes) => send({ kind: "edit_needs", changes })
+                      : undefined
+                  }
+                />
+                {latest !== m && !!m.alternatives?.length && (
+                  <EarlierAnswers ids={m.alternatives} />
+                )}
+              </div>
             ) : (
-              <div className="user" key={m.id}>
-                {m.body}
+              <div key={m.id}>
+                {m.prefix?.map(([prompt, answer], i) => (
+                  <div key={i}>
+                    <div className="user">{prompt}</div>
+                    <p>{answer}</p>
+                  </div>
+                ))}
+                {ended && question === m && editQuestion?.id === m.id ? (
+                  <div className="edit-question">
+                    <textarea
+                      autoFocus
+                      aria-label="修改最后提问"
+                      maxLength={1500}
+                      value={editQuestion.text}
+                      onChange={(e) =>
+                        revise({ id: m.id, text: e.target.value })
+                      }
+                    />
+                    <div className="answer-actions">
+                      <small>使用当前模型重新研究，保留原回答。</small>
+                      <button
+                        disabled={sending}
+                        onClick={() => revise(undefined)}
+                      >
+                        取消
+                      </button>
+                      <button
+                        disabled={
+                          sending ||
+                          !editQuestion.text.trim() ||
+                          editQuestion.text.trim() === m.body
+                        }
+                        onClick={() =>
+                          send({
+                            kind: "edit",
+                            text: editQuestion.text.trim(),
+                            target: current!.run_id,
+                          })
+                        }
+                      >
+                        保存并发送
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="user">
+                    {m.body}
+                    {ended &&
+                      canRevise &&
+                      question === m &&
+                      !["edit_needs", "skip"].includes(m.kind) && (
+                        <button
+                          className="edit-last"
+                          aria-label="编辑提问"
+                          title="编辑提问"
+                          disabled={sending}
+                          onClick={() => revise({ id: m.id, text: m.body })}
+                        >
+                          <Pencil size={14} />
+                        </button>
+                      )}
+                  </div>
+                )}
               </div>
             ),
+          )}
+          {ended && (canRevise || variants.length > 1) && (
+            <div className="answer-actions">
+              {variants.length > 1 && (
+                <>
+                  <button
+                    aria-label="上一个回答版本"
+                    disabled={sending || index <= 0}
+                    onClick={() => switchAnswer(variants[index - 1])}
+                  >
+                    <ChevronLeft size={16} />
+                  </button>
+                  <span aria-label="回答版本">
+                    {index + 1} / {variants.length}
+                  </span>
+                  <button
+                    aria-label="下一个回答版本"
+                    disabled={
+                      sending || index < 0 || index >= variants.length - 1
+                    }
+                    onClick={() => switchAnswer(variants[index + 1])}
+                  >
+                    <ChevronRight size={16} />
+                  </button>
+                </>
+              )}
+              {canRevise && (
+                <button
+                  disabled={sending}
+                  onClick={() => {
+                    if (
+                      confirm(
+                        "使用当前选择的模型重新研究，可能产生调用费用。原回答将保留。",
+                      )
+                    )
+                      void send({
+                        kind: "regenerate",
+                        target: current!.run_id,
+                      });
+                  }}
+                >
+                  <RefreshCw size={14} /> 重新生成
+                </button>
+              )}
+            </div>
           )}
           {busy && (
             <Result
@@ -1022,10 +1198,12 @@ function Chat({
         )}
         {current?.status === "Failed" && current.personal_model && !draft && (
           <div className="live">
-            <button onClick={() => {
-              setDraft(current.input);
-              input.current?.focus();
-            }}>
+            <button
+              onClick={() => {
+                setDraft(current.input);
+                input.current?.focus();
+              }}
+            >
               恢复输入后重试
             </button>
             <small>可在下方切回系统默认</small>
@@ -1108,7 +1286,10 @@ function Chat({
         </div>
         {current && (
           <small className="privacy">
-            {current.batch === "real01" ? "厂商资料不含实时报价" : "商品与口碑均为模拟数据"} · 需求由云端模型处理
+            {current.batch === "real01"
+              ? "厂商资料不含实时报价"
+              : "商品与口碑均为模拟数据"}{" "}
+            · 需求由云端模型处理
           </small>
         )}
       </section>

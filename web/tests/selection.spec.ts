@@ -616,3 +616,83 @@ test("v0.3.3 personal model, version comparison and task detail", async ({ page,
   expect(await admin.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
   await admin.close();
 });
+
+test("v0.3.5 last question, selection and bad case regression", async ({
+  page,
+}) => {
+  test.skip(
+    !process.env.PB_TEST_PASSWORD || process.env.PB_TEST_CATALOG === "1",
+  );
+  test.setTimeout(80000);
+  await register(page);
+  await page.getByLabel("选购需求").fill("预算800元 非入耳耳机");
+  await page.getByLabel("发送").click();
+  await page.getByLabel("编辑提问").click();
+  await page.getByLabel("修改最后提问").fill("预算600元 非入耳耳机");
+  await page.getByText("保存并发送").click();
+  await expect(page.getByLabel("回答版本", { exact: true })).toHaveText(
+    "2 / 2",
+  );
+  await page.getByLabel("上一个回答版本").click();
+  await expect(page.getByLabel("回答版本", { exact: true })).toHaveText(
+    "1 / 2",
+  );
+  await page.reload();
+  await expect(page.locator(".user")).toHaveText("预算800元 非入耳耳机");
+  page.once("dialog", (d) => d.accept());
+  await page.getByRole("button", { name: "重新生成", exact: true }).click();
+  await expect(page.getByLabel("回答版本", { exact: true })).toHaveText(
+    "3 / 3",
+  );
+  const check = async (name: string) => {
+    for (const width of [1366, 390]) {
+      await page.setViewportSize({ width, height: 840 });
+      if (width === 390 && name === "answers")
+        await page.getByRole("button", { name: "收起会话" }).click();
+      expect(
+        await page.evaluate(
+          () => document.documentElement.scrollWidth <= innerWidth,
+        ),
+      ).toBe(true);
+      if (process.env.PB_SCREENSHOTS)
+        await page.screenshot({
+          path: process.env.PB_SCREENSHOTS + "/" + name + width + ".png",
+          fullPage: true,
+        });
+    }
+  };
+  await check("answers");
+  await page.getByLabel("选购需求").fill("继续比较");
+  await page.getByLabel("发送").click();
+  await expect(page.locator(".answer")).toHaveCount(2);
+  await expect(page.getByLabel("编辑提问")).toHaveCount(1);
+  await page.getByText(/查看其他回答/).click();
+  await page.getByRole("button", { name: "备选 2" }).click();
+  await expect(page.locator(".past-answers .user")).toContainText("600元");
+  await page.goto("/admin/errors?days=all&tool=search_reviews");
+  await page.getByLabel("账号").fill("tester");
+  await page.getByLabel("密码").fill(process.env.PB_TEST_PASSWORD!);
+  await page.getByRole("button", { name: "登录" }).click();
+  await page.getByRole("link", { name: "工具暂时不可用" }).first().click();
+  await page.getByText("加入失败案例").click();
+  await page.getByLabel("错误类型").selectOption("工具调用");
+  await page.getByText("填入两轮比价示例").click();
+  await expect(page.getByText("纳入回归集")).toBeDisabled();
+  await page.getByLabel(/已复核模拟数据/).check();
+  await check("case");
+  await page.getByText("纳入回归集").click();
+  await page.getByText("单题回归 →").first().click();
+  await expect(page.getByLabel("任务范围")).toHaveValue(/^bc-/);
+  await page.getByText("开始评测").click();
+  await expect(page.getByText(/报告 ID.*已完成/)).toBeVisible({
+    timeout: 35000,
+  });
+  await page
+    .locator("summary")
+    .filter({ hasText: /工具调用.*通过/ })
+    .first()
+    .click();
+  await expect(page.getByText(/第 2 轮/).first()).toBeVisible();
+  await page.getByRole("link", { name: "失败案例" }).click();
+  await expect(page.getByText(/模拟通过 · 查看报告/).first()).toBeVisible();
+});

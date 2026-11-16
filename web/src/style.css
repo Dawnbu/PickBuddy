@@ -235,6 +235,57 @@ article {
   margin: 12px 0 30px;
   overflow-wrap: anywhere;
 }
+.past-answers {
+  margin: -10px 0 24px;
+  font-size: 14px;
+}
+.past-answers summary { color: var(--muted); cursor: pointer; }
+.past-answers .answer-actions { margin: 4px 0 12px; }
+.past-answers button[aria-pressed="true"] { color: #b44721; }
+.answer-actions {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  flex-wrap: wrap;
+  font-size: 13px;
+  color: var(--muted);
+  margin: -12px 0 24px;
+}
+.answer-actions button,
+.edit-last {
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
+  color: var(--muted);
+  padding: 6px 4px;
+}
+.edit-last {
+  margin-left: 10px;
+  vertical-align: middle;
+}
+.answer-actions button:disabled { opacity: .4; }
+.answer-actions button:hover:not(:disabled),
+.edit-last:hover { color: #c74d13; }
+.edit-question {
+  max-width: 650px;
+  margin: 0 0 24px auto;
+  padding: 16px;
+  border-radius: 16px;
+  background: #f6f5f4;
+}
+.edit-question textarea {
+  padding: 8px;
+  width: 100%;
+  min-height: 86px;
+  font: inherit;
+  resize: vertical;
+}
+.edit-question .answer-actions {
+  margin: 8px 0 0;
+  justify-content: flex-end;
+}
+.edit-question .answer-actions small { margin-right: auto; }
+.edit-question .answer-actions button:last-child { color: #b44721; }
 .user {
   margin: 0 0 22px auto;
   width: fit-content;

@@ -6,6 +6,7 @@ from fastapi import APIRouter, HTTPException, Query
 from pydantic import Field
 from sqlalchemy import text
 
+from . import answers
 from . import store as db
 from .accounts import Body, User
 from .profiles import Choice
@@ -84,6 +85,18 @@ def get(sid: str, uid: User):
         )
 
 
+class Selection(Body):
+    version: int = Field(ge=0)
+    rid: str
+
+
+@router.post("/{sid}/answer")
+def switch_answer(sid: str, body: Selection, uid: User):
+    with db.engine.begin() as c:
+        answers.select(c, sid, uid, body.version, body.rid)
+    return {"ok": True}
+
+
 @router.get("/{sid}/messages")
 def messages(
     sid: str,
@@ -95,14 +108,20 @@ def messages(
     if before is not None and after is not None:
         raise HTTPException(422, "只能指定一个方向")
     with db.engine.connect() as c:
-        db.owned(c, uid, sid)
+        session = db.owned(c, uid, sid)
         order = "DESC" if after is None else "ASC"
         rows = (
             c.execute(
                 text(
-                    """SELECT id,ordinal,rid,version,kind,body,view_json AS view,created_at
-          FROM messages WHERE sid=:sid AND ordinal>:after AND ordinal<:before
-          ORDER BY ordinal """
+                    """SELECT m.id,m.ordinal,m.rid,m.version,m.kind,m.body,m.view_json AS view,m.created_at,
+          CASE WHEN m.kind='result' THEN ARRAY(
+              SELECT other.id FROM runs other WHERE other.sid=m.sid AND NOT other.selected
+                AND coalesce(other.snapshot->>'turn',other.id)=coalesce(r.snapshot->>'turn',r.id)
+              ORDER BY (other.snapshot->>'version')::int) END AS alternatives,
+          CASE WHEN m.kind IN ('regenerate','edit') THEN r.snapshot->'dialogue' END AS prefix
+          FROM messages m JOIN runs r ON r.id=m.rid
+          WHERE m.sid=:sid AND r.selected AND m.ordinal>:after AND m.ordinal<:before
+          ORDER BY m.ordinal """
                     + order
                     + " LIMIT :n"
                 ),
@@ -117,6 +136,15 @@ def messages(
             .all()
         )
         return {
+            "variants": answers.versions(c, sid, session.current_run),
+            "can_revise": bool(
+                c.scalar(
+                    text(
+                        "SELECT NOT (snapshot ? 'memory_command') FROM runs WHERE id=:id"
+                    ),
+                    {"id": session.current_run},
+                )
+            ),
             "items": rows[:limit][::-1] if after is None else rows[:limit],
             "has_more": len(rows) > limit,
         }

@@ -1,5 +1,6 @@
 import { useContext, useEffect, useState } from "react";
 import Rerun from "./rerun";
+import { Collect } from "./badCases";
 import { circuit, type Gate } from "./toolHealth";
 import { ChevronDown, ArrowLeft, ArrowUpRight, Clock3 } from "lucide-react";
 import {
@@ -70,6 +71,11 @@ type EventRow = {
   retryable?: boolean;
   model_target?: string;
   context_chars?: number;
+  before_chars?: number;
+  deduplicated?: number;
+  recent_turns?: number;
+  summary_chars?: number;
+  summary_status?: string;
   evidence_count?: number;
   http_status?: number;
   degraded?: string[];
@@ -78,6 +84,8 @@ type EventRow = {
 type Batch = { items: EventRow[]; has_more: boolean; next_after: number };
 const names: Record<string, string> = {
   accepted: "接收需求",
+  summary_start: "整理较早对话",
+  summary_result: "会话摘要结果",
   memory_start: "检查记忆",
   memory_result: "记忆召回完成",
   start: "启动任务",
@@ -411,6 +419,23 @@ function Details({
           : null,
     ],
     ["上下文字数", planned?.context_chars],
+    ["精简前字数", planned?.before_chars],
+    ["去重条目", planned?.deduplicated],
+    ["近期对话轮数", planned?.recent_turns],
+    ["历史摘要字数", planned?.summary_chars],
+    [
+      "摘要处理",
+      e.summary_status &&
+        (
+          {
+            ok: "已更新",
+            timeout: "请求超时",
+            budget: "预算不足",
+            invalid: "格式无效",
+            unavailable: "服务不可用",
+          } as Record<string, string>
+        )[e.summary_status],
+    ],
     ["已有证据", planned?.evidence_count],
     ["HTTP 状态", e.http_status],
     ["中断操作", e.interrupted?.join("、") || null],
@@ -642,6 +667,7 @@ export default function Trace({
             {run.legacy && " · 旧版记录，缺失字段未记录"}
           </small>
         </div>
+        {run.ended && <Collect id={rid} />}
         <Content
           label="查看提问与回答"
           url={url + "/content?section=conversation"}

@@ -67,7 +67,7 @@
   gap: 6px;
   margin: 0 0 16px;
 }
-.agent-tabs a,
+.ops .agent-tabs a,
 .ops .agent-tabs button {
   border-radius: 9px;
   padding: 9px 14px;
@@ -81,6 +81,22 @@
 .ops .agent-page .agent-primary {
   background: #203c57;
   color: #fff;
+}
+.ops .case-line > span:first-child {
+  min-width: min(100%, 240px);
+}
+.ops .case-editor fieldset {
+  padding: 6px 14px 8px;
+  border: 1px solid var(--edge);
+  border-radius: 10px;
+}
+.case-editor fieldset {
+  margin: 16px 0;
+}
+.case-editor textarea,
+.case-editor input:not([type="checkbox"]) {
+  width: 100%;
+  box-sizing: border-box;
 }
 .agent-page fieldset {
   border: 0;

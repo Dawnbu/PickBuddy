@@ -579,6 +579,7 @@ def evidence_rows(c, items):
 
 def valid(c, r):
     items = [x for x in r["evidence"].values() if "kb" in x]
+    items.extend(r.get("history_docs",{}).values())
     if not items:
         return True
     rows = evidence_rows(c, items)

@@ -253,13 +253,17 @@ def remove(c, uid, cmd):
         )
     else:
         table = "saved_plans" if cmd.resource == "plan" else "corrections"
-        db.row(
+        removed = db.row(
             c,
             f"""DELETE FROM {table} x USING messages m,sessions s
-           WHERE x.id=:id AND x.message_id=m.id AND m.sid=s.id AND s.owner_id=:uid RETURNING x.id""",
+           WHERE x.id=:id AND x.message_id=m.id AND m.sid=s.id AND s.owner_id=:uid RETURNING x.message_id""",
             uid=uid,
             id=cmd.id,
         )
+        if table == "corrections":
+            from .bad_cases import feedback
+
+            feedback(c, removed.message_id)
 
 
 def apply(c, uid, cmd):
@@ -292,6 +296,10 @@ def apply(c, uid, cmd):
             )
     else:
         correct(c, uid, msg, cmd)
+    if isinstance(cmd, (Rating, Correction)):
+        from .bad_cases import feedback
+
+        feedback(c, msg.id)
 
 
 @router.post("")

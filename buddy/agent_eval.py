@@ -11,7 +11,7 @@ from functools import partial
 from psycopg.types.json import Jsonb
 from sqlalchemy import text
 
-from . import api, memory, model, public, shopping, store
+from . import api, bad_cases, memory, model, public, shopping, store
 from .rag_replay import sandbox
 from .runtime import Runtime
 
@@ -128,13 +128,14 @@ def grade(view, spec, yuan):
     }
 
 
-def trajectory(events, expected):
+def trajectory(events, expected, names_only=False):
     calls = [
         (e["tool"], tuple(sorted(e.get("args", {}).get("specs", []))))
         for e in events
         if e["kind"] == "tool_start"
     ]
-    tp = sum((Counter(calls) & Counter(expected)).values())
+    measured = [(tool, ()) for tool, _ in calls] if names_only else calls
+    tp = sum((Counter(measured) & Counter(expected)).values())
     return {
         "calls": calls,
         "expected_calls": expected,
@@ -190,9 +191,11 @@ def report(tasks, total=None):
     }
 
 
-async def run(complete, codes=None, config=None):
+async def run(complete, codes=None, config=None, script=None):
     tasks = {}
-    with sandbox([], legacy=codes == ["decision"]):
+    with sandbox(
+        [], legacy=script["catalog"] == "legacy" if script else codes == ["decision"]
+    ):
         if config:
             with store.engine.begin() as c:
                 c.execute(
@@ -224,7 +227,15 @@ async def run(complete, codes=None, config=None):
                 )
             sid = store.new_session("benchmark", store.uid())["session_id"]
             tasks[code] = []
-            for version, (question, spec, yuan, expected) in enumerate(steps(code)):
+            inputs = (
+                (
+                    (s["question"], None, None, [(tool, ()) for tool in s["tools"]])
+                    for s in script["turns"]
+                )
+                if script
+                else steps(code)
+            )
+            for version, (question, spec, yuan, expected) in enumerate(inputs):
                 if version and tasks[code][-1]["status"] != "Completed":
                     tasks[code].append(
                         dict(
@@ -251,14 +262,19 @@ async def run(complete, codes=None, config=None):
                 view = public.snapshot(snapshot)
                 ms = round((time.perf_counter() - started) * 1000)
                 events = store.events(rid)
-                row = grade(view, spec, yuan)
+                row = (
+                    bad_cases.grade(view, script["turns"][version], events)
+                    if script
+                    else grade(view, spec, yuan)
+                )
                 if code == "decision" and (
                     not view["needs"]["no_in_ear"]
                     or (version == 0 and not view["memory_used"])
                 ):
                     row["failures"].append("未保留本人非入耳偏好")
                 row.update(
-                    trajectory(events, expected),
+                    trajectory(events, expected, names_only=bool(script)),
+                    question=question,
                     ms=ms,
                     models=snapshot["models"],
                     cost=cost(events, snapshot) if complete is model.complete else 0,
@@ -272,6 +288,9 @@ async def simulated(system, ctx, *, choose=min):
 
     def action(kind="FINISH", **data):
         return json.dumps({"action": kind, **data}), 100
+
+    if "移出窗口" in ctx:
+        return json.dumps({"summary": "模拟选购历史，沿用本次最新条件"}), 100
 
     history = ctx["已执行"]
     if "品类" not in ctx:
@@ -299,6 +318,10 @@ async def simulated(system, ctx, *, choose=min):
                 )
             cards = [c for c in ctx["已核价"] if c["筛选"] == "符合"]
             prices = [c["到手价分"] // 100 for c in cards]
+            if not prices:
+                return action(
+                    text="无匹配", refs=[e["id"] for e in evidence if "total" in e]
+                )
             if len(prices) == 2:
                 prices.append(abs(prices[0] - prices[1]))
                 reply = "、".join(map(str, prices))
@@ -353,7 +376,7 @@ async def simulated(system, ctx, *, choose=min):
 if __name__ == "__main__" and "--case" in sys.argv:
     data = json.load(sys.stdin.buffer)
     fn = model.complete if data["live"] else simulated
-    result = asyncio.run(run(fn, [data["case"]], data["config"]))
+    result = asyncio.run(run(fn, [data["case"]], data["config"], data.get("script")))
     print(json.dumps(result["details"][data["case"]]))
 elif __name__ == "__main__":
     for label, choose in (("lowest", min), ("highest_control", max)):
