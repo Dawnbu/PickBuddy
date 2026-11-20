@@ -1,6 +1,6 @@
 from alembic import context
 
-from buddy.store import engine
+from buddy.core.database import engine
 
 with engine.begin() as conn:
     context.configure(connection=conn)

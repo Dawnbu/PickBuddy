@@ -11,13 +11,15 @@ import sys
 from threading import Thread
 
 import uvicorn
-from test_runtime import (
-    Runtime,
+
+from buddy import main as api
+from buddy.admin import auth
+from buddy.agent.runtime import Runtime
+from buddy.shopping import demo as seed_catalog
+from buddy.shopping import domain as shop
+from tests.support import (
     action,
-    api,
-    auth,
     scripted,
-    shop,
     submit,
     temporary_database,
 )
@@ -61,15 +63,13 @@ def main():
         SCENARIO="base",
     )
     catalog = "--catalog" in sys.argv
-    api.runtime = Runtime(shop, browser_model)
+    api.app.state.runtime = Runtime(shop, browser_model)
     with temporary_database(), socket.socket() as sock:
         if catalog:
-            from test_multicategory import agent
-
-            from buddy import seed_catalog
+            from tests.shopping.scenario import agent
 
             seed_catalog.seed()
-            api.runtime = Runtime(shop, agent)
+            api.app.state.runtime = Runtime(shop, agent)
         else:
             asyncio.run(seed())
         sock.bind(("127.0.0.1", 0))
