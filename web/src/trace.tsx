@@ -26,7 +26,9 @@ type Task = {
   batch?: number;
   goal?: string;
 };
-type Run = RunRow & {
+import Usage, { type UsageData } from "./usage";
+
+type Run = RunRow & UsageData & {
   tasks: Record<string, Task>;
   seq: number;
   model?: string;
@@ -54,6 +56,8 @@ type EventRow = {
   depth?: string;
   hits?: number;
   tokens?: number;
+  estimated?: boolean;
+  cost?: number;
   input_tokens?: number;
   output_tokens?: number;
   call?: string;
@@ -357,8 +361,7 @@ function Playback({
       {usage && (
         <small>
           截至此步　模型 {usage.models} / {r.limits?.models ?? "—"}　工具{" "}
-          {usage.tools} / {r.limits?.tools ?? "—"}　Token {usage.tokens} /{" "}
-          {r.limits?.tokens ?? "—"}
+          {usage.tools} 次（合计）　Token {usage.tokens ?? "未知"}
         </small>
       )}
       {current.advice && (
@@ -484,7 +487,8 @@ function Details({
     ["匹配记忆", e.hits],
     ["输入 Token", e.input_tokens],
     ["输出 Token", e.output_tokens],
-    ["总 Token", e.tokens],
+    [e.estimated ? "估算 Token" : "总 Token", e.tokens],
+    ["预估模型费用（元）", e.cost],
     ["错误码", e.code],
     ["来源", e.source],
   ];
@@ -741,6 +745,7 @@ export default function Trace({
           </button>
         )}
       </section>
+      <Usage data={run} />
       {selected && (
         <Playback r={run} events={events} current={selected} jump={jump} />
       )}

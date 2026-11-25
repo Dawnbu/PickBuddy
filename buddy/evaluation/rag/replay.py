@@ -61,7 +61,7 @@ async def replay(question, blocked, corpus, name, algorithm, complete=model.comp
                 sid, msg, lambda _: requirements.initial(None, "base"), "benchmark"
             )[0]
             runtime = Runtime(shopping, complete)
-            runtime.limits.update(models=24, tools=8, seconds=180, tokens=60000)
+            runtime.limits.update(models=24, tools=8, seconds=180)
             started = time.perf_counter()
             await runtime.run(rid)
             r = runs.read(rid)

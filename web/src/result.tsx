@@ -1,3 +1,4 @@
+import LiveResult from "./live";
 import { ReplyActions, ItemActions } from "./personal";
 import { useState } from "react";
 import { Citation } from "./share";
@@ -236,6 +237,7 @@ export default function Result({
       <div className="line">
         <span className={active(r) ? "dot pulse" : "dot"} />
         {r.progress}
+        {r.batch && r.batch !== "web" && <small>本地目录数据 · 非联网结果</small>}
       </div>
       {r.article && (
         <small>
@@ -247,7 +249,8 @@ export default function Result({
         </small>
       )}
       <Requirements r={r} edit={edit} ignore={ignore} />
-      {(r.question || r.result) && (
+      {r.web && <LiveResult answer={r.web} />}
+      {!r.web && (r.question || r.result) && (
         <div className="answer">
           {r.question ||
             r.result?.text.split(/(〔\d+〕)/).map((part, i) => {

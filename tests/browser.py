@@ -9,6 +9,7 @@ import socket
 import subprocess
 import sys
 from threading import Thread
+from unittest.mock import AsyncMock
 
 import uvicorn
 
@@ -17,8 +18,12 @@ from buddy.admin import auth
 from buddy.agent.runtime import Runtime
 from buddy.shopping import demo as seed_catalog
 from buddy.shopping import domain as shop
+from buddy.shopping.live.chat import ChatRuntime
+from buddy.shopping.sources import connections, fetch, xhs_mcp
+from buddy.shopping.sources.justoneapi import jd as jd_api
 from tests.support import (
     action,
+    live_model,
     scripted,
     submit,
     temporary_database,
@@ -52,6 +57,35 @@ async def browser_model(system, ctx):
     return await scripted(system, ctx)
 
 
+async def jd_fixture(path, charge, **params):
+    charge()
+    sku = "1000000004"
+    if path == "jd/search-item-list/v1":
+        return {
+            "products": [
+                {
+                    "id": sku,
+                    "landUrl": f"https://item.jd.com/{sku}.html",
+                    "title": "测试手机",
+                    "price": "1099.00",
+                    "shopName": "测试旗舰店",
+                }
+            ]
+        }
+    raise fetch.Stop("测试不提供详情")
+
+
+async def live_page(self, task, site, url):
+    if "1000000003" in url:
+        return fetch.document("<h1>未提供价格的手机</h1>"), url
+    if "1000000002" in url:
+        await asyncio.sleep(30)
+    return fetch.document(
+        '<h1>测试手机</h1><div class="shop-name">测试店铺</div>'
+        '<div class="p-price">￥1299.00</div>'
+    ), url
+
+
 def main():
     password = secrets.token_urlsafe()
     os.environ.update(
@@ -60,12 +94,26 @@ def main():
         ADMIN_USERNAME="tester",
         ADMIN_PASSWORD_HASH=auth.hasher.hash(password),
         ARK_API_KEY="",
+        TAVILY_API_KEY="",
+        JUSTONEAPI_TOKEN="",
         SCENARIO="base",
     )
+    fetch.Reader.page = live_page
     catalog = "--catalog" in sys.argv
+    online = "--online" in sys.argv
     api.app.state.runtime = Runtime(shop, browser_model)
     with temporary_database(), socket.socket() as sock:
-        if catalog:
+        if online:
+            os.environ["SHOPPING_SOURCE_OWNER"] = "fixture"
+            os.environ["JUSTONEAPI_TOKEN"] = "browser-test-only"
+            jd_api.request = jd_fixture
+            connections.jd.connect = AsyncMock()
+            connections.jd.authenticated = AsyncMock(side_effect=[False, True])
+            xhs_mcp.call = AsyncMock(
+                side_effect=[False, "data:image/png;base64,iVBORw0KGgo=", True, None]
+            )
+            api.app.state.runtime = ChatRuntime(live_model)
+        elif catalog:
             from tests.shopping.scenario import agent
 
             seed_catalog.seed()
@@ -82,6 +130,7 @@ def main():
                 os.environ,
                 APP_URL=f"http://127.0.0.1:{port}",
                 LIVE_MODEL="0",
+                PB_TEST_ONLINE="1" if online else "0",
                 PB_TEST_CATALOG="1" if catalog else "0",
                 PB_TEST_PASSWORD=password,
             )
@@ -91,7 +140,13 @@ def main():
                     "test",
                     "--prefix",
                     "web",
-                    *(["--", "--grep", "PostgreSQL"] if catalog else []),
+                    *(
+                        ["--", "live.spec.ts"]
+                        if online
+                        else ["--", "--grep", "PostgreSQL"]
+                        if catalog
+                        else []
+                    ),
                 ],
                 check=True,
                 env=env,

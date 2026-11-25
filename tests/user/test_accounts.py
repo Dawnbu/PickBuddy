@@ -375,6 +375,8 @@ async def test_first_batch_leaves_room_for_two_targeted_checks(monkeypatch):
                 tool="search_reviews",
                 args={"specs": ["A"], "query": "佩戴"},
             )
+        if len(obs) >= 3:
+            return action(text="首轮检索完成")
         if product:
             if not obs:
                 return action(

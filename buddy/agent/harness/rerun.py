@@ -145,7 +145,11 @@ class Sandbox:
         if e["kind"] == "decision":
             if not self.actions.get(tid):
                 self.diverge(tid, "模型动作不完整")
-            return json.dumps(self.actions[tid].popleft()), e.get("tokens")
+            return (
+                json.dumps(self.actions[tid].popleft()),
+                e.get("tokens"),
+                {k: e.get(k) for k in ("input_tokens", "output_tokens")},
+            )
         if e["kind"] == "retry":
             error = model.UpstreamError()
         elif e.get("source") == "model":

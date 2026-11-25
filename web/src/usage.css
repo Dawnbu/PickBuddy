@@ -1,0 +1,19 @@
+.run-usage {
+  max-width: 100%;
+  min-width: 0;
+  padding: 12px 14px;
+  margin: 12px 0;
+  background: #f6f8f8;
+  color: #294849;
+  border: 1px solid #dce7e6;
+  border-radius: 12px;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.run-usage summary { cursor: pointer; font-weight: 600; }
+.run-usage span { display: inline-block; margin: 12px 18px 0 0; }
+.run-usage small { display: block; margin-top: 4px; color: #526968; }
+.run-usage .usage-scroll { overflow-x: auto; margin: 10px 0; }
+.run-usage .usage-scroll table { width: 100%; border-collapse: collapse; white-space: nowrap; }
+.run-usage .usage-scroll :is(th,td) { padding: 7px; border-bottom: 1px solid #dce7e6; text-align: left; }
+.run-usage tfoot { font-weight: 600; }

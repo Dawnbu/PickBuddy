@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import {
   ArrowUp,
+  Globe,
   PanelLeftClose,
   PanelLeftOpen,
   Ellipsis,
@@ -17,7 +18,6 @@ import {
   Pencil,
   ChevronLeft,
   ChevronRight,
-  FlaskConical,
   LoaderCircle,
 } from "lucide-react";
 import Memory from "./memory";
@@ -29,6 +29,7 @@ import {
   MyShares,
 } from "./community";
 import Inbox from "./inbox";
+import { SourceConnections } from "./sources";
 import { Profiles, useModelChoice } from "./profiles";
 import { PersonalProvider, Library, MemoryLibrary, Saved } from "./personal";
 import Result, { active } from "./result";
@@ -353,6 +354,12 @@ function currentPage(): Page {
     : "shopping";
 }
 function App() {
+  const [localSources, setLocalSources] = useState(false);
+  useEffect(() => {
+    request<{ local_sources: boolean }>("/api/shopping-mode")
+      .then(mode => setLocalSources(mode.local_sources))
+      .catch(() => warn("无法读取当前数据来源，请刷新重试。"));
+  }, []);
   const [user, setUser] = useState<User>(),
     [ready, init] = useState(false);
   const [sid, select] = useState(pathSession),
@@ -558,8 +565,8 @@ function App() {
           )}
           {page !== "community" && (
             <span className="badge">
-              <FlaskConical size={14} />
-              本地目录
+              <Globe size={14} />
+              {localSources ? "本地选购" : "联网选购"}
             </span>
           )}
         </div>
@@ -610,6 +617,7 @@ function App() {
                 back={() => goto(last.current)}
               >
                 <Profiles />
+                <SourceConnections />
                 <MemoryLibrary />
                 <Library />
                 <MyShares />
@@ -621,6 +629,7 @@ function App() {
               </Profile>
             ) : !shopping ? null : (
               <Chat
+                localSources={localSources}
                 reference={!sid ? reference : undefined}
                 detach={() => attach(undefined)}
                 key={(user?.id || "guest") + sid}
@@ -729,6 +738,7 @@ function EarlierAnswers({ ids }: { ids: string[] }) {
 }
 
 function Chat({
+  localSources,
   reference,
   detach,
   sid,
@@ -745,6 +755,7 @@ function Chat({
 }: {
   sid: string;
   user?: User;
+  localSources: boolean;
   reference?: Article;
   detach: () => void;
   draft: string;
@@ -757,6 +768,7 @@ function Chat({
   pending: Map<string, { body: Submit; created?: string; target: string }>;
   refreshList: () => void;
 }) {
+  const [fallback, allowSearch] = useState(true);
   const [unsaved, keepEdit] = useState<Partial<Needs>>();
   const [variants, setVariants] = useState<string[]>([]);
   const [canRevise, allowRevise] = useState(false);
@@ -921,6 +933,7 @@ function Chat({
       ...content,
       version: current?.version || 0,
       selection: model.selection,
+      allow_search: fallback,
       request_id: crypto.randomUUID(),
     };
     const target = sid ? sid : JSON.stringify(model.choice);
@@ -1273,6 +1286,10 @@ function Chat({
               智能选购
             </span>
             {model.selector}
+            {!localSources && <label className="web-fallback">
+              <input type="checkbox" checked={fallback} disabled={!!busy || sending}
+                onChange={e => allowSearch(e.target.checked)} /> 允许搜索兜底（Tavily）
+            </label>}
             <Planned label="深度研究" icon={<Telescope size={16} />} />
             <button
               className="send"
@@ -1284,14 +1301,9 @@ function Chat({
             </button>
           </div>
         </div>
-        {current && (
-          <small className="privacy">
-            {current.batch === "real01"
-              ? "厂商资料不含实时报价"
-              : "商品与口碑均为模拟数据"}{" "}
-            · 需求由云端模型处理
-          </small>
-        )}
+        <small className="privacy">
+          {localSources ? "已通过启动参数启用本地商品和内容库，仅供测试。" : <>默认联网查证，必要关键词或编号会发往站点及已配置的数据接口{fallback ? "、Tavily" : ""}，模型与查询可能计费。联网回答和来源仅在服务器内存保留 5 分钟。</>}
+        </small>
       </section>
       {!sid && !loading && (
         <>
@@ -1311,7 +1323,7 @@ function Chat({
             ))}
           </div>
           <small className="privacy">
-            需求将发送至云端模型，请勿输入隐私信息。本地资料仅供参考。
+            需求由云端模型处理，请勿输入隐私信息。
           </small>
         </>
       )}

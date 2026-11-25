@@ -147,6 +147,7 @@ async def test_real_runtime_circuit_isolation_replay_and_permissions(
     failed = runs.events(bad)
     attempts = [e for e in failed if e.get("code") == "TOOL_UNAVAILABLE"]
     assert [e["attempt"] for e in attempts] == [1, 2]
+    assert runs.read(bad)["tasks"]["1.2"]["tool_count"] == 2
     assert attempts[0]["operation_id"] == attempts[1]["operation_id"]
     assert attempts[0]["backoff_ms"] > 0 and attempts[1]["circuit_after"] == "open"
     assert "不能进入日志" not in caplog.text and bad in caplog.text
@@ -156,6 +157,7 @@ async def test_real_runtime_circuit_isolation_replay_and_permissions(
     assert snapshot["impact"] == "partial" and snapshot["tools"] == 1
     assert "O1" in snapshot["evidence"] and snapshot["state"] == "Completed"
     assert gate.calls == 2 and gate.blocked == 1
+    assert not snapshot["tasks"]["1.2"].get("tool_count")
 
     blocked_events = runs.events(blocked)
     assert (await rerun.execute(snapshot, blocked_events, snapshot["agent"]))["match"]

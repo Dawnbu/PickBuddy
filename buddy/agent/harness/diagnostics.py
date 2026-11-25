@@ -60,6 +60,7 @@ def clean(value):
         for key in (
             "RAG_JUDGE_KEY",
             "ARK_API_KEY",
+            "TAVILY_API_KEY",
             "PROFILE_MASTER_KEY",
             *(
                 f"AGENT_{name}_KEY"
@@ -186,7 +187,7 @@ def advice(code):
 def event_summary(e):
     result = pick(
         e,
-        "seq at kind task status operation_id attempt duration_ms source action tool call tokens input_tokens output_tokens error_seq depth hits",
+        "seq at kind task status operation_id attempt duration_ms source action tool call tokens input_tokens output_tokens estimated cost error_seq depth hits",
     )
     result.update(
         pick(

@@ -47,6 +47,7 @@ export type Needs = {
   required: string | null;
 };
 export type Run = {
+  web?: import("./live").Answer;
   model_name?: string;
   personal_model?: boolean;
   article?: { id: string; version: number } | null;

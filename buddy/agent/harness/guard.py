@@ -1,6 +1,7 @@
 """One admission controller per read-only tool. All state belongs to the runtime loop."""
 
 import asyncio
+import inspect
 import math
 import os
 import time
@@ -113,11 +114,12 @@ class Gate:
         self.calls += 1
         self.active += 1
         self.starts.append(self.clock())
-        job = asyncio.create_task(asyncio.to_thread(fn))
+        native = inspect.iscoroutinefunction(fn)
+        job = asyncio.create_task(fn() if native else asyncio.to_thread(fn))
         job.add_done_callback(self.release)
         try:
             async with asyncio.timeout(policy.timeout):
-                result = await asyncio.shield(job)
+                result = await (job if native else asyncio.shield(job))
         except (ValueError, PermissionError):
             # The runtime feeds invalid arguments back to the model.
             raise

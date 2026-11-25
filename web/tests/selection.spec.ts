@@ -576,6 +576,12 @@ test("v0.3.3 personal model, version comparison and task detail", async ({ page,
   await admin.getByLabel("账号").fill("tester");
   await admin.getByLabel("密码").fill(process.env.PB_TEST_PASSWORD!);
   await admin.getByRole("button",{name:"登录"}).click();
+  await expect(admin.getByText("Token 上限", { exact: false })).toHaveCount(0);
+  await admin.getByRole("button",{name:"Product Search",exact:true}).click();
+  await admin.getByLabel(/本角色每轮工具次数上限/).fill("10");
+  await admin.getByRole("button",{name:"Research Agent",exact:true}).click();
+  await expect(admin.getByLabel(/本角色每轮工具次数上限/)).toHaveAttribute("placeholder","8");
+  await admin.getByRole("button",{name:"Coordinator",exact:true}).click();
   await admin.getByLabel("版本名称").fill("模拟对照");
   await admin.getByLabel("补充 Prompt").fill("先比较规格再给结论");
   const threshold = admin.getByLabel("连续失败阈值");
@@ -587,6 +593,9 @@ test("v0.3.3 personal model, version comparison and task detail", async ({ page,
   await expect(admin.locator("pre").last()).toContainText("口碑检索 · 连续失败阈值");
   await admin.getByText("保存为新版本").click();
   await expect(admin.getByText(/已保存为新版本/)).toBeVisible();
+  await admin.getByRole("button",{name:"Product Search",exact:true}).click();
+  await expect(admin.getByLabel(/本角色每轮工具次数上限/)).toHaveValue("10");
+  await admin.getByRole("button",{name:"Coordinator",exact:true}).click();
   await admin.getByLabel("治理工具").selectOption("search_reviews");
   await expect(threshold).toHaveValue("1");
   const candidate = await admin.getByLabel("查看版本").inputValue();

@@ -854,7 +854,7 @@ function Report() {
                     title="全部角色"
                     options={Object.fromEntries(
                       ["Coordinator", "Product Search", "Review Search", "Memory Agent"].map(
-                        (x) => [x, x],
+                        (x) => [x, x === "Review Search" ? "Research Agent" : x],
                       ),
                     )}
                   />

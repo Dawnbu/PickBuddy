@@ -991,7 +991,7 @@ function SystemPanel({ d }: { d: SystemInfo }) {
           items={[
             ["应用版本", "v" + d.version],
             ["PostgreSQL", d.database ? "已连接" : "连接失败"],
-            ["数据环境", "本地目录 · " + d.scenario],
+            ["数据环境", "联网选购"],
             ["配置模型", d.model || "未配置"],
             ["运行方式", "单机 · 单进程"],
             ["后台权限", "分角色授权"],
@@ -1002,8 +1002,7 @@ function SystemPanel({ d }: { d: SystemInfo }) {
         <Fields
           items={[
             ["模型请求", d.limits.models + " 次"],
-            ["数据工具", d.limits.tools + " 次"],
-            ["Token 预算", d.limits.tokens.toLocaleString()],
+            ["每个检索角色默认工具次数", d.limits.tools + " 次"],
             ["执行时间", d.limits.seconds + " 秒"],
           ]}
         />
@@ -1023,7 +1022,7 @@ function SystemPanel({ d }: { d: SystemInfo }) {
         <Table
           columns={["角色", "可用工具"]}
           rows={Object.entries(d.roles).map(([role, tools]) => [
-            role,
+            role === "Review Search" ? "Research Agent" : role,
             tools.length ? tools.join("、") : "协调与委派",
           ])}
         />

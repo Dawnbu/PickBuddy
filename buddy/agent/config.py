@@ -21,6 +21,7 @@ class Role(Body):
     model: str = Field(min_length=1, max_length=160, pattern=r"^[a-zA-Z0-9_./:-]+$")
     prompt: str = Field("", max_length=4000)
     tools: list[str]
+    tool_limit: int | None = Field(None, ge=1)
     input_price: float | None = Field(None, ge=0, allow_inf_nan=False)
     output_price: float | None = Field(None, ge=0, allow_inf_nan=False)
 
@@ -63,6 +64,7 @@ class Settings(Body):
                 raise ValueError()
             if "{" in cfg.prompt or "}" in cfg.prompt:
                 raise ValueError()
+        self.limits.pop("tokens", None)
         caps = defaults()["limits"]
         if self.limits.keys() != caps.keys() or any(
             not 1 <= self.limits[k] <= v for k, v in caps.items()
@@ -81,6 +83,7 @@ def defaults():
                 "provider": "default",
                 "prompt": "",
                 "tools": sorted(tools),
+                "tool_limit": None,
                 "input_price": None,
                 "output_price": None,
             }
@@ -91,7 +94,6 @@ def defaults():
             for k, v in {
                 "models": 24,
                 "tools": 8,
-                "tokens": 60000,
                 "seconds": 180,
             }.items()
         },
@@ -116,6 +118,7 @@ def active(c):
         "SELECT config, version, settings FROM agent_active JOIN agent_configs ON config=id",
     )
     row.settings.setdefault("tool_policies", default_policies())
+    row.settings["limits"].pop("tokens", None)
     return row
 
 

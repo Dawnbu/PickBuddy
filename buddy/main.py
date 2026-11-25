@@ -1,3 +1,4 @@
+import argparse
 import asyncio
 import os
 from contextlib import asynccontextmanager
@@ -16,7 +17,6 @@ from buddy.admin import catalog as business
 from buddy.admin import runs as admin
 from buddy.agent import config as agent_config
 from buddy.agent.harness import diagnostics
-from buddy.agent.runtime import Runtime
 from buddy.chat import history, runs
 from buddy.chat import router as chat_router
 from buddy.chat import service as chat_service
@@ -32,6 +32,9 @@ from buddy.memory import long_term as memory
 from buddy.rag import knowledge
 from buddy.shopping import domain as shopping
 from buddy.shopping import requirements
+from buddy.shopping.live import router as live_router
+from buddy.shopping.live.chat import ChatRuntime
+from buddy.shopping.sources import connections
 from buddy.user import accounts, personal
 from buddy.user.accounts import User
 
@@ -55,10 +58,11 @@ async def lifespan(app):
     for task in tasks:
         task.cancel()
     await asyncio.gather(*tasks, return_exceptions=True)
+    await connections.shutdown()
 
 
-app = FastAPI(title="PickBuddy", version="0.3.6", lifespan=lifespan)
-app.state.runtime = Runtime(shopping)
+app = FastAPI(title="PickBuddy", version="0.3.7", lifespan=lifespan)
+app.state.runtime = ChatRuntime()
 app.add_middleware(
     TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost", "testserver"]
 )
@@ -149,6 +153,11 @@ async def empty(req, exc):
     return JSONResponse({"detail": "需求没有变化"}, status_code=422)
 
 
+@app.get("/api/shopping-mode")
+async def shopping_mode(request: Request):
+    return {"local_sources": not getattr(request.app.state.runtime, "online", False)}
+
+
 @app.put("/api/me/consent")
 async def consent(body: accounts.Consent, uid: User):
     if body.notice_version != db.NOTICE:
@@ -170,6 +179,9 @@ async def consent(body: accounts.Consent, uid: User):
             )
             cancelled = operations.stop_research(c, uid, "授权已撤回")
         result = accounts.account(c, uid)
+    if not body.accepted:
+        live_router.cancel_user(uid)
+        await connections.revoke(uid)
     for rid in cancelled:
         app.state.runtime.interrupt(rid)
     return result
@@ -219,6 +231,8 @@ async def status(uid: str, body: operations.Status, session: auth.Owner):
 
 
 app.include_router(chat_router.router)
+app.include_router(live_router.router)
+app.include_router(connections.router)
 app.include_router(profiles.router)
 app.include_router(agent_configs.router)
 app.include_router(agent_trials.router)
@@ -271,3 +285,22 @@ if web.is_dir():
         return FileResponse(web / "index.html")
 
     app.mount("/", StaticFiles(directory=web, html=True), name="web")
+
+
+def serve(argv=None):
+    import uvicorn
+
+    parser = argparse.ArgumentParser(description="启动 PickBuddy")
+    parser.add_argument(
+        "--local-sources",
+        action="store_true",
+        help="使用本地商品和内容库，默认联网检索",
+    )
+    parser.add_argument("--port", type=int, default=8027)
+    args = parser.parse_args(argv)
+    app.state.runtime = ChatRuntime(local_sources=args.local_sources)
+    uvicorn.run(app, host="127.0.0.1", port=args.port, access_log=False)
+
+
+if __name__ == "__main__":
+    serve()

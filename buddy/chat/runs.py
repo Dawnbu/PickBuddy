@@ -178,7 +178,13 @@ def make_event(r, kind, label, tid="root", **details):
         at=now,
         status=r["state"],
         task_state=t["state"],
-        usage={k: r[k] for k in ("tools", "models", "tokens")},
+        usage={
+            "tools": r["tools"],
+            "models": r["models"],
+            "tokens": None
+            if any(c.get("tokens") is None for c in r.get("model_calls", []))
+            else r["tokens"],
+        },
         **details,
     )
     return event

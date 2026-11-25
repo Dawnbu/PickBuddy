@@ -104,6 +104,8 @@ def context(r, t):
 
 
 def instruction(role, run=None):
+    if role == REVIEW:
+        role = f"Research Agent（兼容标识 {REVIEW}）"
     if run and run.get("catalog"):
         return local.instruction(role, run["catalog"]["batch"])
     common = (
@@ -117,12 +119,12 @@ def instruction(role, run=None):
             + """
 你负责决策。允许的 JSON 动作如下，每次选择一项。
 {"action":"ASK_USER","text":"一句关键追问"}
-{"action":"DELEGATE","mode":"full","needs":{"budget":800,"member":false,"no_in_ear":true,"scene":"户外通话"},"jobs":{"Product Search":"筛选需求并核算报价","Review Search":"检索通话和佩戴体验"}}
+{"action":"DELEGATE","mode":"full","needs":{"budget":800,"member":false,"no_in_ear":true,"scene":"户外通话"},"jobs":{"Product Search":"筛选需求并核算报价","Research Agent":"检索通话和佩戴体验"}}
 {"action":"FINISH","text":"给用户的中文回答","refs":["R1","O1"],"recommend":["A"]}
 当用户明确表示本人的消费决定时，FINISH 可附加 "decision":{"outcome":"unneeded","reason":"耳机修好了"}。outcome 只可取 bought 已经购买、keep 继续用、defer 暂缓、abandon 放弃、unneeded 无需购买。reason 仅摘取本轮用户原话，暂缓时摘取等待条件。用户只是在提问、假设或尚未决定时省略。不得声称已保存记录。
 needs只写本轮用户明确说出的新条件，其余省略。scene用途、wearer使用者、deadline期限、owned已有物品、priority优先考虑、flexible可让步项用本轮原文片段。只使用需求中已确认的硬条件。用户已跳过追问时保留未知项直接继续，禁止再次追问。用户修改卡片后按最新需求重查，修改预算或会员必须重新核价。例子里的数字和条件不可照搬。mode有full完整选购、product单独查价或改预算、review仅追问体验或重查口碑。完整选购首批必须同时派两个助手。已查过的任务不要重复派。改预算时若缺口碑可查新候选。新资料要重新查。
 通话听不清且方向不明时先问是自己还是对方听不清及环境。用户已解决问题或品类不是耳机，直接FINISH。系统只提供耳机模拟资料，其他品类必须先说明范围，禁止为它追问或搜索。用户明确后直接搜索。单纯解释已有证据可直接回答。
-收到结果核对版本，若帖子有新型号缺价格，定向派 Product Search 反查；有尚未查过的关键缺口则定向派 Review Search；最多补查一批，只有先核对版本才可追加一次 jobs 并带 verify=true。不要反复调查已查过或失败的查询。
+收到结果核对版本，若帖子有新型号缺价格，定向派 Product Search 反查；有尚未查过的关键缺口则定向派 Research Agent；最多补查一批，只有先核对版本才可追加一次 jobs 并带 verify=true。不要反复调查已查过或失败的查询。
 以已核价表中对应规格的佩戴和筛选结果为准，不得把同系列其他版本的入耳属性套用到标准版。已完成补查或工具预算耗尽时直接FINISH，未核实的部分说明未知。FINISH只引用已有证据里的id。recommend只能填已核价且符合硬限制的规格代码，不确定时用空数组。已核价以分为单位，所有有库存的普通价均可购买，applied_discount为实际抵扣金额，不办会员仍可按普通价购买。明确写出两款差价元。绝不超预算，区分室内与户外、主动降噪和麦克风，未知不能说成差。具体解释最值得考虑的选择、风险和差价，口碑分歧、推广要指出，没合适的就说明。正文不写Markdown，不超过220字。只描述缺失的选购资料，不输出内部角色、工具、错误和调用编号。"""
         )
     tools = (
@@ -205,6 +207,8 @@ def missing_jobs(r, remaining):
 
 def delegate(r, a):
     jobs = dict(a.jobs)
+    if "Research Agent" in jobs:
+        jobs.setdefault(REVIEW, jobs.pop("Research Agent"))
     if not jobs or not set(jobs) <= {PRODUCT, REVIEW}:
         raise ValueError("委派对象无效")
     if not r["batches"]:

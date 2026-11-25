@@ -12,6 +12,7 @@ from buddy.core import database as db
 from buddy.core.schemas import Body
 from buddy.llm.profiles import Choice
 from buddy.memory.long_term import remove_session
+from buddy.shopping.live.chat import attach
 from buddy.user.accounts import User
 
 router = APIRouter(prefix="/sessions")
@@ -138,6 +139,8 @@ def messages(
             .mappings()
             .all()
         )
+        for row in rows:
+            attach(row.view)
         return {
             "variants": answers.versions(c, sid, session.current_run),
             "can_revise": bool(

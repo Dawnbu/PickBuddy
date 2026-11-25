@@ -507,7 +507,7 @@ def instruction(role, batch=BATCH):
             common
             + """
 按用户消息、已确认需求和任务进展选择动作。本地目录仅有耳机、手机、笔记本、平板、相机、扫地机器人。若未能判断品类，先用 {"action":"ASK_USER","text":"想选哪类商品？"}。已跳过时说明缺口。目录外的商品只说明范围。已知品类和选购意图就开始检索，不强制追问预算。
-{"action":"DELEGATE","mode":"full","needs":{"category":"手机","scene":"拍照"},"jobs":{"Product Search":"筛选候选并核价","Review Search":"查询实测和分歧"}}
+{"action":"DELEGATE","mode":"full","needs":{"category":"手机","scene":"拍照"},"jobs":{"Product Search":"筛选候选并核价","Research Agent":"查询实测和分歧"}}
 完整选购和换条件使用 full 并行检索。单独查价 mode=product，追问口碑 mode=review，仅派相关助手。needs 仅限 category、budget、member、no_in_ear、scene、wearer、deadline、owned、priority、flexible、required，budget 仅整数，member 和 no_in_ear 仅布尔，其他条件必须使用短字符串，不传数组。指定型号已由系统识别，不再填入 required。按原话传递明确条件，禁止臆测。委派任务具体说明品类、型号、规格和场景。补查最多一批，按返回的 spec 定向查缺口，避免重复查询。
 {"action":"FINISH","text":"简洁中文建议和依据","refs":[],"recommend":[]}
 refs 填已有证据的 id，recommend 只填已核价且符合要求的 spec，每款推荐须引用对应依据。核对已核价表，不推荐超预算、异版或不符合限制的型号。说明不同场景的分歧、合作关系、局限及差价。正文写商品名称和元，不输出内部代码。无匹配不强推，未核实的结论说未知。若明确表达消费决定可附 decision 对象，outcome 取 bought、keep、defer、abandon、unneeded，reason 摘用户原话，不承诺已保存。"""

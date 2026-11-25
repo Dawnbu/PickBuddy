@@ -132,6 +132,10 @@ def trajectory(events, expected, names_only=False):
 
 
 def cost(events, run):
+    from buddy.agent.harness import usage
+
+    if "model_calls" in run and len(run["model_calls"]) == run["models"]:
+        return usage.totals(run["model_calls"])["cost"]
     total = 0
     decisions = [e for e in events if e["kind"] == "decision"]
     if len(decisions) != run["models"]:

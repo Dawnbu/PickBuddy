@@ -10,7 +10,7 @@ from sqlalchemy import text
 
 from buddy.admin import auth
 from buddy.agent.harness import diagnostics as diag
-from buddy.agent.harness import rerun
+from buddy.agent.harness import rerun, usage
 from buddy.agent.harness.replay import replay
 from buddy.chat import runs as run_store
 from buddy.core import database as db
@@ -60,7 +60,7 @@ def runs(period, run_id=None, session_id=None, status=None):
         SELECT id,sid,state,snapshot->'created' AS created,snapshot->'ended' AS ended,
         snapshot->'tasks'->'root'->'ended' AS legacy_end,
         snapshot->>'mode' AS mode,CASE WHEN snapshot->'sources'->'no_in_ear'->>'source'='memory' THEN (snapshot->'needs')-'no_in_ear' ELSE snapshot->'needs' END AS needs,
-        snapshot->'tokens' AS tokens,snapshot->'tools' AS tools,snapshot->'models' AS models,
+        CASE WHEN EXISTS (SELECT 1 FROM jsonb_array_elements(snapshot->'model_calls') c WHERE c->>'tokens' IS NULL) THEN NULL ELSE snapshot->'tokens' END AS tokens,snapshot->'tools' AS tools,snapshot->'models' AS models,
         snapshot->'estimated' AS estimated,snapshot->'trace_version' AS trace_version,
         coalesce(snapshot->>'impact', CASE WHEN state='Failed' THEN 'failed'
           WHEN state='Cancelled' THEN 'cancelled' WHEN state!='Completed' THEN 'pending'
@@ -227,6 +227,7 @@ def detail(rid: str, *, include_goals=False):
     data = dict(r, legacy_end=tasks["root"].get("ended"))
     meta = runs({"start": 0, "end": float("inf")}, rid)[0]
     data["impact"] = meta["impact"]
+    data["tokens"] = meta["tokens"]
     return dict(
         diag.summary(data),
         recovered=meta["recovered"],
@@ -235,7 +236,12 @@ def detail(rid: str, *, include_goals=False):
         trace_version=r.get("trace_version"),
         rerun_blocked=rerun.unavailable(r),
         agent_version=r.get("agent_version"),
-        limits=r.get("agent", {}).get("limits"),
+        limits={
+            k: v
+            for k, v in r.get("agent", {}).get("limits", {}).items()
+            if k != "tokens"
+        },
+        **usage.details(r, show_models=include_goals),
         role_models={}
         if r.get("profile") or not include_goals
         else {

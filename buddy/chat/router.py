@@ -11,6 +11,7 @@ from buddy.chat import service as chat_service
 from buddy.chat.schemas import Message, Stop
 from buddy.core import database as db
 from buddy.shopping import requirements
+from buddy.shopping.live.chat import attach
 from buddy.user import accounts
 from buddy.user.accounts import User
 
@@ -31,6 +32,7 @@ async def submit(request: Request, sid: str, msg: Message, uid: User):
         msg,
         lambda prev: requirements.initial(prev, os.getenv("SCENARIO", "base")),
         uid,
+        online=getattr(request.app.state.runtime, "online", False),
     )
     if old:
         request.app.state.runtime.interrupt(old)
@@ -41,7 +43,7 @@ async def submit(request: Request, sid: str, msg: Message, uid: User):
 
 @router.get("/runs/{rid}")
 def snapshot(rid: str, uid: User):
-    return runs.run_view(uid, rid)
+    return attach(runs.run_view(uid, rid))
 
 
 @router.post("/runs/{rid}/cancel")

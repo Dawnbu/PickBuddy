@@ -56,7 +56,6 @@ def payload(model_id, base, system, context):
     payload = {
         "model": model_id,
         "temperature": 0.1,
-        "max_tokens": 900,
         "response_format": {"type": "json_object"},
         "messages": [
             {"role": "system", "content": system},

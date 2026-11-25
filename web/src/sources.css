@@ -1,0 +1,28 @@
+.source-settings small {
+  display: block;
+  color: var(--muted);
+  line-height: 1.7;
+}
+.source-provider {
+  padding: 16px 0 4px;
+  margin-top: 14px;
+  border-top: 1px solid #e3e5e2;
+  overflow-wrap: anywhere;
+}
+.source-provider h4 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 6px;
+}
+.source-provider h4 span {
+  margin-left: auto;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--muted);
+  padding: 3px 8px;
+  background: #f2f3f1;
+  border-radius: 12px;
+}
+.source-provider h4 .ready { background: #e2f5ed; color: #10766b; }
+.source-provider button { margin: 10px 8px 0 0; }

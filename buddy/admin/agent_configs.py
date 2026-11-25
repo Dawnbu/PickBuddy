@@ -35,6 +35,7 @@ def listing(session: auth.Admin):
     editable = session["sensitive"] and session["role"] != "viewer"
     for item in configs:
         if editable:
+            item["settings"]["limits"].pop("tokens", None)
             item["settings"].setdefault("tool_policies", default_policies())
         else:
             item["settings"] = {"name": item["settings"]["name"]}

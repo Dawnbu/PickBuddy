@@ -558,7 +558,7 @@ function Reader({
               <ArrowUpRight size={16} />
             </button>
           </div>
-          <small>仅引用本文，选购条件由你填写。商品资料来自本地目录。</small>
+          <small>仅引用本文，选购条件由你填写。商品资料按当前选购模式查询。</small>
           <section className="discussion">
             <h3>评论 · {p.comments}</h3>
             {nickname ? (

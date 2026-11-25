@@ -5,6 +5,7 @@ import json
 import os
 import time
 
+from buddy.agent.harness import usage
 from buddy.llm import client as model
 from buddy.memory import policy
 from buddy.rag import retrieval
@@ -42,7 +43,7 @@ def inherit(c, owner, r, old, original=None):
             {
                 "提问": old.get("delta", {}).get("text", old["input"]),
                 "澄清记录": old.get("dialogue", []),
-                "回答": old["result"]["text"],
+                "回答": "" if old.get("online") else old["result"]["text"],
             }
         )
     r["recent"] = recent[-3:]
@@ -76,14 +77,11 @@ def inherit(c, owner, r, old, original=None):
 async def summarize(runtime, r):
     rid = r["id"]
     ctx = {"旧摘要": r.get("summary", ""), "移出窗口": r["summarize"]}
-    cost = len(PROMPT) + len(json.dumps(ctx, ensure_ascii=False)) + 900
 
     def skip(state, task):
         state.pop("summarize", None)
 
-    if r["models"] + 1 >= runtime.limit(r, "models") or r[
-        "tokens"
-    ] + cost >= runtime.limit(r, "tokens"):
+    if r["models"] + 1 >= runtime.limit(r, "models"):
         return runtime.store.update(
             rid,
             "summary_result",
@@ -93,32 +91,37 @@ async def summarize(runtime, r):
         )
 
     def begin(state, task):
-        runtime.reserve(state, task, "models", cost)
+        runtime.reserve(state, task, "models", role="历史摘要")
         skip(state, task)  # Interrupted summaries are never billed twice on restart.
 
     runtime.store.update(
         rid, "summary_start", "正在整理较早的对话", mutate=begin, model_target="summary"
     )
     started = time.monotonic()
-    summary, used, status = "", None, "unavailable"
+    summary, status = "", "unavailable"
+    measured = {}
     if runtime.replay is not None:
         record = runtime.replay.summary
         if not record:
             runtime.replay.diverge("root", "缺少历史摘要结果")
-        summary, used, status = record["text"], record["tokens"], record["status"]
+        summary, status = record["text"], record["status"]
+        measured = record.get("usage", {"tokens": record["tokens"]})
     else:
         try:
             async with asyncio.timeout(8):
                 if runtime.complete is model.complete:
-                    raw, used, *_ = await model.complete(
+                    response = await model.complete(
                         PROMPT,
                         ctx,
                         target={"provider": "default", "model": r["summary_model"]},
                     )
                 else:
-                    raw, used, *_ = await runtime.complete(PROMPT, ctx)
+                    response = await runtime.complete(PROMPT, ctx)
             status = "invalid"
-            parsed = json.loads(raw)
+            measured = usage.measure(
+                response, PROMPT, ctx, usage.system_prices(r, r.get("summary_model"))
+            )
+            parsed = json.loads(response[0])
             value = parsed.get("summary") if isinstance(parsed, dict) else None
             if isinstance(value, str) and value.strip() and len(value) <= 600:
                 summary, status = value.strip(), "ok"
@@ -130,17 +133,15 @@ async def summarize(runtime, r):
             status = "unavailable"
 
     def commit(state, task):
-        state["reserved"] -= task.pop("inflight")
-        state["tokens"] += used if used is not None else cost
-        if used is None:
-            state["estimated"] = True
+        usage.settle(state, task, measured)
         if summary:
             state["summary"] = summary
             state["summarized_through"] = r["summary_base"]
         if "frozen" in state:
             state["frozen"]["summary"] = {
                 "text": summary,
-                "tokens": used,
+                "tokens": measured.get("tokens"),
+                "usage": measured,
                 "status": status,
             }
 
@@ -150,6 +151,6 @@ async def summarize(runtime, r):
         "已更新会话摘要" if summary else "未更新摘要，保留近期对话",
         mutate=commit,
         summary_status=status,
-        tokens=used,
+        **measured,
         duration_ms=round((time.monotonic() - started) * 1000),
     )

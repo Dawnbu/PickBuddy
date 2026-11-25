@@ -222,7 +222,10 @@ async def test_fuzzy_recall_limits_and_source_privacy(account):
         len(attempts) == 1
         and r["models"] == 1
         and r["tokens"] == 66
-        and r["reserved"] == 0
+        and not r.get("reserved")
+        and any(
+            c["role"] == "Memory Agent" and c["tokens"] == 66 for c in r["model_calls"]
+        )
     )
     assert "夹头" in r["result"]["text"] and "小屏" not in r["result"]["text"]
     assert "夹头" not in json.dumps(

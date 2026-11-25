@@ -46,13 +46,19 @@ class NoConsent(Exception):
     pass
 
 
-def submit(sid, msg, initial, owner):
+def submit(sid, msg, initial, owner, *, online=False):
     digest = hashlib.sha256(
         json.dumps(
             msg.model_dump(
                 exclude={
                     k
-                    for k in ("ignore_memory", "article", "selection", "target")
+                    for k in (
+                        "ignore_memory",
+                        "article",
+                        "selection",
+                        "target",
+                        "allow_search",
+                    )
                     if getattr(msg, k, None) is None
                 }
             ),
@@ -116,6 +122,8 @@ def submit(sid, msg, initial, owner):
         if msg.reply_to:
             if prev != msg.reply_to or old["state"] != "WaitingUser":
                 raise Conflict()
+            if not online and old.get("online"):
+                raise Conflict()
             r = old
             r.pop("regenerated", None)
             r.setdefault("dialogue", []).append(
@@ -143,7 +151,7 @@ def submit(sid, msg, initial, owner):
                 tools=0,
                 models=0,
                 tokens=0,
-                reserved=0,
+                model_calls=[],
                 elapsed=0,
                 clock=time.time(),
                 created=time.time(),
@@ -153,7 +161,7 @@ def submit(sid, msg, initial, owner):
                 gaps=[],
                 result=None,
                 evidence={},
-                **initial(old),
+                **initial(old if not online or (old and old.get("online")) else None),
             )
             c.execute(
                 text("INSERT INTO runs VALUES(:rid,:sid,'Pending','{}')"),
@@ -197,9 +205,27 @@ def submit(sid, msg, initial, owner):
                 ):
                     r["previous"] = ""
 
-        local_catalog.bind(c, r, old, r["input"] if original else msg.text)
+        if online:
+            if not r.get("online") and msg.reply_to:
+                r.update(initial(None))
+                r.pop("catalog", None)
+                r.update(
+                    tasks={"root": task(shopping.ROOT, r["input"])},
+                    evidence={},
+                    batches=0,
+                )
+            r.update(online=True, allow_search=msg.allow_search is not False, cache={})
+            if old and not old.get("online"):
+                # Preserve the user's question for follow-ups without copying legacy answers.
+                r["recent"] = [{"提问": old["input"], "回答": ""}]
+                old = None
+        else:
+            if old and old.get("online"):
+                r.update(initial(None))
+                old = None
+            local_catalog.bind(c, r, old, r["input"] if original else msg.text)
         prepare(c, owner, r, old, msg)
-        if r.get("memory_command"):
+        if r.get("memory_command") or (online and msg.kind != "edit_needs"):
             r["delta"] = {"kind": msg.kind, "text": msg.text, "changes": {}}
             r["locked"] = False
         else:
@@ -229,7 +255,8 @@ def submit(sid, msg, initial, owner):
         )
         # Internal checkpoints live only in the run snapshot. No raw model response or credentials.
         if (
-            r.get("profile")
+            online
+            or r.get("profile")
             or "memory_epoch" in r
             or r.get("article")
             or r.get("memory_command")

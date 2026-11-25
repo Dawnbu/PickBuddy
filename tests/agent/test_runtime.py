@@ -93,7 +93,93 @@ async def test_r03_r04():
     assert runs.read(rid)["state"] == "Failed" and runs.read(rid)["models"] == 2
 
 
-@pytest.mark.parametrize("limit", ["tokens", "models", "tools", "seconds"])
+@pytest.mark.parametrize("cap", [8, 10])
+def test_tools_across_batches(cap):
+    from buddy.agent import config
+    from buddy.agent.runtime import Limit
+
+    cfg = config.defaults()
+    if cap == 10:
+        cfg["roles"][PRODUCT]["tool_limit"] = cap
+    cfg["limits"]["tokens"] = 1
+    cfg = config.Settings(**cfg).model_dump()
+    assert "tokens" not in cfg["limits"]
+    rt = Runtime(shop, scripted)
+    t1, t2, t3 = (runs.task(role, "查询") for role in (PRODUCT, PRODUCT, REVIEW))
+    state = {"agent": cfg, "tools": 0, "tasks": {"1.1": t1, "2.1": t2, "1.2": t3}}
+    for _ in range(cap - 1):
+        rt.reserve(state, t1, "tools")
+    assert rt.remaining(state, PRODUCT) == 1
+    rt.reserve(state, t2, "tools")
+    with pytest.raises(Limit):
+        rt.reserve(state, t2, "tools")
+    assert rt.remaining(state, REVIEW) == 8
+    rt.reserve(state, t3, "tools")
+    assert rt.remaining(state, REVIEW) == 7 and state["tools"] == cap + 1
+
+
+async def test_model_accounting_without_token_stop():
+    from buddy.admin import runs as admin_runs
+
+    rid = submit()
+
+    def setup(r, t):
+        r["agent"]["limits"]["tokens"] = 1
+        for cfg in r["agent"]["roles"].values():
+            cfg.update(input_price=2, output_price=4)
+        r["agent"]["roles"][PRODUCT]["tool_limit"] = 1
+
+    runs.update(rid, "setup", "test", mutate=setup)
+
+    async def measured(system, ctx):
+        raw, _ = await scripted(system, ctx)
+        return raw, 71000, {"input_tokens": 70000, "output_tokens": 1000}
+
+    await Runtime(shop, measured).run(rid)
+    result = admin_runs.detail(rid)
+    report = result["model_usage"]
+    n = result["models"]
+    assert result["status"] == "Completed" and n == len(report["calls"])
+    assert set(report["roles"]) == {ROOT, PRODUCT, REVIEW}
+    assert report["tokens"] == result["tokens"] == n * 71000
+    assert report["input_tokens"] == n * 70000 and report["output_tokens"] == n * 1000
+    assert report["cost"] == pytest.approx(n * 0.144)
+    assert result["tool_usage"][PRODUCT] == {"used": 1, "limit": 1}
+    assert result["tool_usage"][REVIEW] == {"used": 2, "limit": 8}
+    assert "tokens" not in result["limits"]
+
+
+async def test_failed_attempt_is_incomplete():
+    from buddy.admin import runs as admin_runs
+    from buddy.agent.harness import usage
+
+    rid = submit()
+    count = 0
+
+    async def retry(system, ctx):
+        nonlocal count
+        count += 1
+        if count == 1:
+            raise TimeoutError()
+        return await scripted(system, ctx)
+
+    await Runtime(shop, retry).run(rid)
+    details = admin_runs.detail(rid)
+    u = details["model_usage"]
+    assert details["status"] == "Completed" and details["tokens"] is None
+    assert u["tokens"] is None and u["known_tokens"] > 0
+    assert u["calls"][1]["attempt"] == 2 and u["cost"] is None
+    prices = {"input_price": 2, "output_price": 4}
+    estimated = usage.measure(("ok", None), "abc", {}, prices)
+    assert estimated["estimated"] and estimated["cost"] is None
+    result = usage.measure(
+        ("ok", None, {"input_tokens": 10, "output_tokens": 2}), "", {}, prices
+    )
+    report = usage.report([{"role": ROOT, **result}, {"role": ROOT}])
+    assert report["known_cost"] == pytest.approx(0.000028) and report["cost"] is None
+
+
+@pytest.mark.parametrize("limit", ["models", "seconds"])
 async def test_r05_limits(limit):
     rid = submit()
     rt = Runtime(shop, scripted)
@@ -101,7 +187,7 @@ async def test_r05_limits(limit):
     await rt.run(rid)
     r = runs.read(rid)
     assert r["state"] == "Failed" and r["gaps"]
-    if limit in ("tools", "models"):
+    if limit == "models":
         assert r[limit] == 0
 
 

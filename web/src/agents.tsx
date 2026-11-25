@@ -19,6 +19,7 @@ type Role = {
   provider: string;
   model: string;
   tools: string[];
+  tool_limit?: number | null;
   prompt: string;
   input_price: number | null;
   output_price: number | null;
@@ -96,9 +97,8 @@ type Detail = Trial & {
 };
 const names: Record<string, string> = {
   models: "模型调用次数",
-  tools: "工具调用次数",
+  tools: "每个检索角色的默认工具次数",
   seconds: "运行时限（秒）",
-  tokens: "Token 上限",
 };
 const states: Record<string, string> = {
   queued: "排队中",
@@ -160,8 +160,11 @@ function diff(a: Settings, b: Settings) {
   }
   for (const [role, settings] of Object.entries(a.roles)) {
     const other = b.roles[role];
-    for (const key of Object.keys(settings) as (keyof Role)[])
-      compare(role + " · " + key, settings[key], other[key]);
+    const label = role === "Review Search" ? "Research Agent" : role;
+    for (const key of Object.keys(settings) as (keyof Role)[]) {
+      if (key !== "tool_limit") compare(label + " · " + key, settings[key], other[key]);
+    }
+    compare(label + " · 工具次数上限", settings.tool_limit ?? null, other.tool_limit ?? null);
   }
   for (const k in names) compare(names[k], a.limits[k], b.limits[k]);
   compare("补查批数", a.followups, b.followups);
@@ -211,6 +214,10 @@ export function AgentConfigs() {
           ];
     }),
   );
+  for (const slot of Object.values(settings.roles ?? {})) {
+    if (slot.tool_limit != null && (!Number.isSafeInteger(slot.tool_limit) || slot.tool_limit < 1))
+      invalid.push("角色工具次数上限请填写正整数，或留空使用默认值");
+  }
   async function release(rollback: boolean) {
     const trial = rollback ? "" : prompt("填写当前版与候选版的真实评测报告 ID");
     if (!rollback && !trial) return;
@@ -271,7 +278,7 @@ export function AgentConfigs() {
                   aria-pressed={key === role}
                   onClick={() => setRole(key)}
                 >
-                  {key}
+                  {key === "Review Search" ? "Research Agent" : key}
                 </button>
               ))}
             </div>
@@ -345,6 +352,19 @@ export function AgentConfigs() {
                   {r.prompt}
                 </pre>
               </details>
+              {!!data.tools[role].length && (
+                <label>
+                  本角色每轮工具次数上限
+                  <input
+                    type="number"
+                    min={1}
+                    placeholder={String(settings.limits.tools)}
+                    value={r.tool_limit ?? ""}
+                    onChange={(e) => change({ tool_limit: e.target.value === "" ? null : Number(e.target.value) })}
+                  />
+                  <small>留空沿用默认值。各角色独立计数，补查和重试沿用本轮余额。</small>
+                </label>
+              )}
               {data.tools[role].map((t) => (
                 <label key={t} className="agent-check">
                   <input
@@ -363,6 +383,7 @@ export function AgentConfigs() {
                 </label>
               ))}
               <h3>全局执行策略</h3>
+              <p>Token 仅用于统计用量和费用。单个角色的上限可在对应角色中调高。</p>
               <div className="agent-grid">
                 {Object.entries(names).map(([k, v]) => (
                   <label key={k}>

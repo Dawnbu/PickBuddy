@@ -88,6 +88,29 @@ def submit(
     )[0]
 
 
+async def live_model(system, ctx, **kwargs):
+    if "联网选购 Coordinator" in system:
+        if not ctx["已执行"]:
+            return action(
+                "DELEGATE",
+                needs={"category": "手机"},
+                jobs={"Product Search": "核实价格"},
+            )
+        return action(
+            decision=[
+                {"text": "需要确认运费", "refs": ["P1"]},
+                {"text": "错误引用", "refs": ["P9"]},
+            ]
+        )
+    if ctx["已执行"]:
+        return action(text="完成商品查询")
+    return action(
+        "CALL_TOOL",
+        tool="search_products",
+        args={"sites": ["京东"], "query": "手机", "terms": ["手机"]},
+    )
+
+
 def action(kind="FINISH", **kwargs):
     return json.dumps(dict(action=kind, **kwargs)), 100
 

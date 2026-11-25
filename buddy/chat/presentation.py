@@ -59,7 +59,11 @@ def gaps(r):
         if r.get("profile") and g.startswith("个人 API"):
             messages.append(g)
         elif g.startswith(shopping.REVIEW + " · "):
-            messages.append("口碑资料暂时无法获取，你可以稍后再查。")
+            messages.append(
+                "部分口碑查询未完成，请以已列出的来源为准。"
+                if r.get("online")
+                else "口碑资料暂时无法获取，你可以稍后再查。"
+            )
         elif g.startswith(shopping.PRODUCT + " · "):
             messages.append("部分商品或报价暂时无法核实，请稍后再查。")
         elif g.startswith("上次调用结果未保存"):
@@ -161,6 +165,7 @@ def snapshot(r):
         }
     return {
         "schema": 1,
+        **({"batch": "web"} if r.get("online") and not r.get("memory_command") else {}),
         "model_name": r.get("model") if r.get("agent_version") else None,
         "personal_model": bool(r.get("profile")),
         **(

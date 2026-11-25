@@ -18,6 +18,7 @@ class Message(Body):
     ] = "message"
     article: community.Reference | None = None
     ignore_memory: bool | None = None
+    allow_search: bool | None = None
     selection: int | None = Field(None, ge=0)
     changes: dict = Field(default_factory=dict)
 
