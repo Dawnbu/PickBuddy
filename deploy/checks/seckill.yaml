@@ -1,0 +1,64 @@
+name: pickbuddy-seckill
+services:
+  mysql:
+    image: mysql:8.4
+    command: ["--log-bin-trust-function-creators=1", "--innodb-buffer-pool-size=256M", "--max-connections=90"]
+    environment:
+      MYSQL_DATABASE: pickbuddy
+      MYSQL_USER: buddy
+      MYSQL_PASSWORD: ${PB_DB:?}
+      MYSQL_ROOT_PASSWORD: ${PB_ROOT:?}
+    ports: ["127.0.0.1:43304:3306"]
+    volumes: ["mysql:/var/lib/mysql"]
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "--silent"]
+      interval: 3s
+      retries: 40
+  redis:
+    image: redis:7.4.5-alpine
+    command: ["redis-server", "--appendonly", "yes", "--maxmemory-policy", "noeviction", "--requirepass", "${PB_DB:?}"]
+    ports: ["127.0.0.1:46384:6379"]
+    volumes: ["redis:/data"]
+  rabbit:
+    image: rabbitmq:4.1.4-management
+    hostname: bench-rabbit
+    environment:
+      RABBITMQ_DEFAULT_USER: buddy
+      RABBITMQ_DEFAULT_PASS: ${PB_DB:?}
+      RABBITMQ_SERVER_ADDITIONAL_ERL_ARGS: "+S 2:2"
+    volumes: ["mq:/var/lib/rabbitmq"]
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 5s
+      retries: 30
+  memcached:
+    image: memcached:1.6-alpine
+    command: ["-m","32","-t","2"]
+  market:
+    image: eclipse-temurin:21-jre
+    command: ["java", "-XX:ActiveProcessorCount=4", "-Xmx420m", "-Dloader.path=/bench/test-classes", "-cp", "/bench/market.jar", "org.springframework.boot.loader.launch.PropertiesLauncher"]
+    volumes:
+      - ../../.runtime/v04/bench-server/target/pickbuddy-server-0.4.0.jar:/bench/market.jar:ro
+      - ../../.runtime/v04/bench-server/target/test-classes:/bench/test-classes:ro
+    ports: ["127.0.0.1:18027:8027"]
+    environment:
+      SPRING_PROFILES_ACTIVE: seckill
+      PB_DB: ${PB_DB:?}
+      PB_INTERNAL: ${PB_INTERNAL:?}
+      PB_BIND: 0.0.0.0
+      PB_CANAL: "off"
+      MYSQL_HOST: mysql:3306
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+      MQ_HOST: rabbit
+      MQ_PORT: 5672
+      MEM_HOST: memcached:11211
+    depends_on:
+      mysql: {condition: service_healthy}
+      rabbit: {condition: service_healthy}
+      redis: {condition: service_started}
+      memcached: {condition: service_started}
+volumes:
+  mysql:
+  redis:
+  mq:

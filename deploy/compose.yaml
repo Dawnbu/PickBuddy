@@ -1,0 +1,101 @@
+name: pickbuddy04
+services:
+  mysql:
+    image: mysql:8.4
+    command: ["--server-id=404","--log-bin-trust-function-creators=1","--log-bin=pb-bin","--binlog-format=ROW","--mysql-native-password=ON","--innodb-buffer-pool-size=128M","--max-connections=90"]
+    environment:
+      MYSQL_DATABASE: pickbuddy
+      MYSQL_USER: buddy
+      MYSQL_PASSWORD: ${PB_DB:?}
+      MYSQL_ROOT_PASSWORD: ${PB_ROOT:?}
+      CDC_PASSWORD: ${PB_CDC:?}
+    volumes:
+      - mysql:/var/lib/mysql
+      - ./init.sh:/docker-entrypoint-initdb.d/init.sh:ro
+    ports: ["127.0.0.1:53304:3306"]
+    healthcheck:
+      test: ["CMD-SHELL","mysqladmin ping -h localhost --silent"]
+      interval: 4s
+      retries: 30
+  redis:
+    image: redis:7.4.5-alpine
+    command: ["redis-server","--appendonly","yes","--maxmemory-policy","noeviction","--requirepass","${PB_DB:?}"]
+    volumes: ["redis:/data"]
+    ports: ["127.0.0.1:56384:6379"]
+    healthcheck:
+      test: ["CMD","redis-cli","-a","${PB_DB:?}","ping"]
+      interval: 10s
+      retries: 12
+  memcached:
+    image: memcached:1.6-alpine
+    command: ["-m","48","-t","2"]
+    ports: ["127.0.0.1:51214:11211"]
+  rabbit:
+    image: rabbitmq:4.1.4-management
+    environment:
+      RABBITMQ_DEFAULT_USER: buddy
+      RABBITMQ_DEFAULT_PASS: ${PB_DB:?}
+      RABBITMQ_SERVER_ADDITIONAL_ERL_ARGS: "+S 2:2"
+    hostname: buddy-rabbit
+    volumes: ["mq:/var/lib/rabbitmq"]
+    ports: ["127.0.0.1:55674:5672","127.0.0.1:55675:15672"]
+    healthcheck:
+      test: ["CMD","rabbitmq-diagnostics","-q","ping"]
+      interval: 15s
+      timeout: 10s
+      retries: 12
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: buddy
+      POSTGRES_PASSWORD: ${PB_DB:?}
+      POSTGRES_DB: pickbuddy
+    volumes: ["ai:/var/lib/postgresql/data"]
+    ports: ["127.0.0.1:55439:5432"]
+    healthcheck:
+      test: ["CMD","pg_isready","-U","buddy","-d","pickbuddy"]
+      interval: 5s
+      retries: 20
+  canal:
+    image: canal/canal-server:v1.1.8
+    depends_on:
+      mysql: {condition: service_healthy}
+    environment:
+      canal.auto.scan: "false"
+      canal.destinations: example
+      canal.instance.master.address: mysql:3306
+      canal.instance.tsdb.enable: "false"
+      canal.instance.dbUsername: canal
+      canal.instance.dbPassword: ${PB_CDC:?}
+      canal.instance.connectionCharset: UTF-8
+      canal.instance.mysql.slaveId: "4041"
+      canal.instance.filter.regex: 'pickbuddy\\.(listing|shop|campaign)'
+    ports: ["127.0.0.1:51114:11111"]
+    volumes: ["cdc:/home/admin/canal-server/conf/example"]
+  milvus:
+    image: milvusdb/milvus:v2.6.9
+    command: ["milvus", "run", "standalone"]
+    environment:
+      GOMAXPROCS: "2"
+      DEPLOY_MODE: STANDALONE
+      ETCD_USE_EMBED: "true"
+      ETCD_DATA_DIR: /var/lib/milvus/etcd
+      ETCD_CONFIG_PATH: /milvus/configs/embedEtcd.yaml
+      COMMON_STORAGETYPE: local
+    ports:
+      - "127.0.0.1:19534:19530"
+    volumes:
+      - knowledge:/var/lib/milvus
+      - ./embedEtcd.yaml:/milvus/configs/embedEtcd.yaml:ro
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:9091/healthz"]
+      interval: 5s
+      timeout: 4s
+      retries: 20
+volumes:
+  knowledge:
+  mysql:
+  redis:
+  ai:
+  mq:
+  cdc:

@@ -1,50 +1,36 @@
 # PickBuddy
 
-PickBuddy 是一个用多 Agent 协作帮你选商品的开源助手。你说出预算、用途和偏好，它会查找候选商品，对照具体型号的使用反馈和专业资料，给出推荐理由、取舍和购买前还需要核实的事项。
+**v0.4 · 站内商城、消费决策与社区**
 
-[快速开始](#快速开始) · [系统架构](docs/design/architecture.md) · [文档索引](docs/README.md) · [MIT 许可证](LICENSE)
+从预算和用途出发，比较不同店铺的商品、规格、运费和个人可用券。用户决定买哪件，完成模拟交易后可评价、追评或申请售后。文章经作者授权、运营审核后才进入选购知识库。默认只用站内数据，不需要外部模型密钥。
 
-## 一次选购是怎么完成的
-
-> 想买一副 100 元以内的无线蓝牙耳机，最好是入耳式。平时听歌、看电影，比较看重音质和音量。
-
-| 角色 | 在这次选购中做什么 |
-| --- | --- |
-| Coordinator Agent | 区分预算上限和佩戴偏好，拆分任务。汇总证据后，决定是否需要针对某个型号补查。 |
-| Product Agent | 生成搜索词，按价格、型号和佩戴方式筛选商品，保留店铺和商品链接。 |
-| Research Agent | 查找同款听感、音量和影音延迟的实测或使用反馈，标明缺少证据的地方。 |
-
-例如，如果某款耳机只有商家宣传的“大音量”，却没有对应型号的实测，推荐中会提示这个缺口。商品卡会标明价格来源，实际价格以结算页为准。
-
-## 工程设计
-
-- **工具管理**　Agent 通过 `search_products` 和 `search_reviews` 获取资料。[ToolManager](buddy/shopping/sources/manager.py) 根据授权和可用性选择渠道，处理重复查询和失败降级。
-- **执行与追踪**　[Agent Runtime](buddy/agent/runtime.py) 管理任务派发、工具权限和每个角色的调用次数，记录运行轨迹与模型 Token 用量。
-- **评测与回归**　支持 [Agent 端到端评测](docs/specs/v0.3.3/design.md)和[失败案例回归](docs/specs/v0.3.5/design.md)。本地知识库另有 [RAG 评测报告](docs/records/evaluations/gold80-final.md)。
+[本机部署](docs/records/deployment.md) · [限量券秒杀测试计划](docs/specs/v0.4/seckill-test-plan.md) · [架构](docs/design/architecture.md) · [完整需求](docs/specs/v0.4/prd.md) · [文档索引](docs/README.md) · [MIT 许可证](LICENSE)
 
 ## 快速开始
 
-以下命令在项目根目录的 PowerShell 中执行。建议使用 Python 3.13、uv、Node.js 24、npm 和 Docker Compose。
-
-**1. 准备本地配置**
+在装有 Docker Desktop、Java 21、Maven、Python 3.13、uv 和 Node.js 的 Windows 机器上，从仓库根目录运行 PowerShell。
 
 ```powershell
-if (-not (Test-Path .env)) { Copy-Item .env.example .env }
+./deploy/start.ps1 -Rebuild
 ```
 
-在 `.env` 中设置数据库密码 `PG_PASSWORD` 和模型密钥 `ARK_API_KEY`。默认使用火山方舟，请确认 `MODEL_ID` 对应账号可用且支持 JSON 输出的模型。使用其他兼容服务时同步调整 `MODEL_BASE_URL`、模型名和密钥。请勿提交 `.env`。
+打开[本地商城](http://127.0.0.1:8027/)。首次启动为本机生成 `.runtime/v04/accounts.md`，里面有消费者 `buyer`、商家 `merchant` 和运营 `owner` 的初始登录信息。密码仅保存在本地，勿提交或转发。可自行注册，使用虚构地址。交易、物流、余额变化仅供本机演示，所有标价均为站内样本。
 
-**2. 启动数据库、构建前端并运行服务**
+| 体验路径 | 能看到什么 |
+| --- | --- |
+| [综合商城](http://127.0.0.1:8027/) | 24 个大类，273 款示例商品。可以从[图书](http://127.0.0.1:8027/#home?q=图书)按题材逛，或搜“纯棉短袖 L码”“双人冬被”“卫生纸 140g”。[生活百货样例与原创指南](deploy/assortment.txt)随启动导入 |
+| [选购助手](http://127.0.0.1:8027/#ask) | 输入“50 元内适合通勤读的科幻小说”。展开到手价、阅读证据、点进对应规格。输入“只看知识，耳机怎么试戴”可单查资料 |
+| [我的记忆](http://127.0.0.1:8027/#me/memory) | 在对话中说“记住我喜欢科幻小说”，待后台保存后另开会话问“推荐一本图书”。可查原话、改适用范围、停用或删除。自动整理需另外开启。见[多层记忆设计](docs/specs/v0.4/design.md#商城-memory-agent-接入) |
+| [领券](http://127.0.0.1:8027/#offers) → [示例商品](http://127.0.0.1:8027/#item/1) → [购物车](http://127.0.0.1:8027/#cart) | 领取满 600 减 120 的平台券，选择标准装一件。初始商品价 699 元，运费 10 元，使用该券应付 589 元 |
+| [订单](http://127.0.0.1:8027/#orders) → [商家](http://127.0.0.1:8027/#merchant/orders) | 用消费者模拟支付，用商家在声屿生活馆发货，再用消费者确认收货、写评价。建议用两个独立浏览器会话 |
+| [社区](http://127.0.0.1:8027/#community) → [我的文章](http://127.0.0.1:8027/#me/posts) → [知识审核](http://127.0.0.1:8027/#admin/knowledge) | 发布文章并授权，运营审核后可被检索。撤回后按内容版本即时拒绝引用 |
+| [运营概览](http://127.0.0.1:8027/#admin) | 查看缓存计数、Canal 连接、消息投递与异常，侧栏有发券对账、订单相关工单与助手轨迹 |
 
-```powershell
-uv sync --locked --python 3.13
-docker compose up -d --wait
-uv run --locked alembic upgrade head
-npm ci --prefix web
-npm run build --prefix web
-uv run --locked python -m buddy.main
-```
+## 工程设计
 
-打开 [http://127.0.0.1:8027](http://127.0.0.1:8027/)，注册账号并确认云端处理授权，即可尝试上面的选购问题。
+- [pickbuddy-web](pickbuddy-web/src/market/) 使用 React、TypeScript 和 Vite。Java 同源提供生产构建，浏览器只需要访问一个入口。
+- [pickbuddy-server](pickbuddy-server/) 使用 Spring Boot、MySQL、Redis、Memcached、Caffeine、Canal 和 RabbitMQ。交易、身份、社区、审核、价格和优惠都归 Java。
+- [pickbuddy-agent](pickbuddy-agent/market/) 复用 [Agent Runtime](pickbuddy-agent/buddy/agent/runtime.py)。FastAPI 负责 AI 管理和在线任务，独立 [Worker](pickbuddy-agent/market/worker.py) 负责授权、索引、撤回及评测。PostgreSQL 保存 AI 状态，Milvus 提供向量召回。
+- [deploy](deploy/) 提供本地基础设施、数据、迁移和验收脚本。`./deploy/stop.ps1` 停机保留卷，`./deploy/start.ps1` 再启动。只有运行专项测试才需要 `-Second`。
 
-**联网与费用**　默认联网选购，外部来源不可用时不会自动查询本地样例库。京东、小红书等渠道的可用性取决于账号授权和平台限制。模型与第三方搜索可能产生费用。配置可选数据源、启用本地模式或运行 Milvus 时，请查看[部署说明](docs/records/deployment.md)和[当前验证范围](docs/specs/v0.3.7/tasks.md)。
+历史 v0.3.7 的原始组件和离线评测仍在各工程内。新版入口不运行旧单体，不接入爬虫、第三方商品或内容 API、网页搜索、小红书或 MCP。历史文档中的联网部署步骤不适用于 v0.4。
