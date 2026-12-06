@@ -174,7 +174,7 @@
   left: 0;
   width: 100%;
   aspect-ratio: 1/2;
-  background: url("../../docs/design/prototype/community.png") center/100% auto;
+  background: url("./assets/community-covers.png") center/100% auto;
   transform: translateY(-16.666667%);
   transition:
     width 0.2s,

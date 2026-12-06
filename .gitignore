@@ -29,6 +29,9 @@ test-results/
 playwright-report/
 *.tsbuildinfo
 
+# Local development notes and reports
+/dev-docs/
+
 # Local data and diagnostics
 *.log
 *.dump
