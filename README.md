@@ -1,36 +1,105 @@
-# PickBuddy
+<h1 align="center">PickBuddy</h1>
 
-**v0.4 · 站内商城、消费决策与社区**
+<p align="center">
+  <strong>多 Agent 选购助手与电商社区</strong><br>
+  从一句购买需求出发，比较到手价，核对推荐依据，再决定要不要买。
+</p>
 
-从预算和用途出发，比较不同店铺的商品、规格、运费和个人可用券。用户决定买哪件，完成模拟交易后可评价、追评或申请售后。文章经作者授权、运营审核后才进入选购知识库。默认只用站内数据，不需要外部模型密钥。
+<p align="center">
+  <a href="#快速开始">快速开始</a> ·
+  <a href="docs/README.md">用户手册</a> ·
+  <a href="#系统架构">系统架构</a> ·
+  <a href="#限量券压测">限量券压测</a> ·
+  <a href="#参与贡献">参与贡献</a>
+</p>
 
-[用户使用手册](docs/README.md) · [选购与助手记忆](docs/shopping.md) · [领券、下单与售后](docs/orders.md) · [商家与运营](docs/workspace.md) · [MIT 许可证](LICENSE)
+![PickBuddy 选购助手比较《流浪地球》和《三体》的含运费价格，并引用站内读书笔记解释通勤阅读的取舍](docs/images/assistant.png)
+
+**《三体》便宜 3 元，为什么先推荐《流浪地球》？** 如果每天在地铁上只能读十几分钟，短篇集更容易读完一个故事。要是喜欢追一条连续的线索，便宜一点的《三体》第一部反而更合适。
+
+在 PickBuddy 里，点击引用就能读到推荐所依据的原文，展开「到手价明细」就能核对标价、运费和自己能用的券。**助手通过只读工具查询商城，下单和支付由你确认。**
+
+> v0.4 是可在本机运行的演示项目。默认使用站内规则和检索，无需外部模型密钥。商品、价格和社区内容来自站内样本，不抓取外站数据。支付、发货和退款均为模拟操作。
 
 ## 快速开始
 
-在装有 Docker Desktop、Java 21、Maven、Python 3.13、uv 和 Node.js 的 Windows 机器上，从仓库根目录运行 PowerShell。
+在 Windows 上准备 **PowerShell 7、Docker Desktop（Linux 容器）、JDK 21、Maven、Python 3.13、uv 和 Node.js 22.12+**。先启动 Docker Desktop，首次构建需要联网下载依赖和镜像。
 
 ```powershell
+git clone https://github.com/Dawnbu/PickBuddy.git
+cd PickBuddy
 ./deploy/start.ps1 -Rebuild
 ```
 
-打开[本地商城](http://127.0.0.1:8027/)。首次启动为本机生成 `.runtime/v04/accounts.md`，里面有消费者 `buyer`、商家 `merchant` 和运营 `owner` 的初始登录信息。密码仅保存在本地，勿提交或转发。可自行注册，使用虚构地址。交易、物流、余额变化仅供本机演示，所有标价均为站内样本。
+终端显示商城地址后，打开 [PickBuddy](http://127.0.0.1:8027/)。初始密码见本机 `.runtime/v04/accounts.md`，请勿分享该文件或 `deploy/.env`。
 
-| 体验路径 | 能看到什么 |
+1. 用 `buyer` 登录[选购助手](http://127.0.0.1:8027/#ask)，开启站内研究，输入「50 元内适合通勤读的科幻小说」。首次启动时，知识索引可能还在准备。
+2. 展开「到手价明细」，点击回答中的文章标题核对原文。想只看资料，可以另开对话问「只看知识，耳机怎么试戴」。
+3. 想走完交易流程，按[结算示例](docs/orders.md#结算示例)领券并模拟支付。在另一个隐私窗口用 `merchant` 发货，再切回买家确认收货。请使用虚构地址。
+
+运行 `./deploy/stop.ps1` 停机并保留数据，下次用 `./deploy/start.ps1` 启动。遇到问题可以先看[常见问题](docs/README.md#常见问题)。
+
+## 还可以试什么
+
+| 场景 | 操作 |
 | --- | --- |
-| [综合商城](http://127.0.0.1:8027/) | 24 个大类，273 款示例商品。可以从[图书](http://127.0.0.1:8027/#home?q=图书)按题材逛，或搜“纯棉短袖 L码”“双人冬被”“卫生纸 140g”。[生活百货样例与原创指南](deploy/assortment.txt)随启动导入 |
-| [选购助手](http://127.0.0.1:8027/#ask) | 输入“50 元内适合通勤读的科幻小说”。展开到手价、阅读证据、点进对应规格。输入“只看知识，耳机怎么试戴”可单查资料 |
-| [我的记忆](http://127.0.0.1:8027/#me/memory) | 在对话中说“记住我喜欢科幻小说”，待后台保存后另开会话问“推荐一本图书”。可查原话、改适用范围、停用或删除。自动整理需另外开启。见[助手记忆操作说明](docs/shopping.md#管理助手记忆) |
-| [领券](http://127.0.0.1:8027/#offers) → [示例商品](http://127.0.0.1:8027/#item/1) → [购物车](http://127.0.0.1:8027/#cart) | 领取满 600 减 120 的平台券，选择标准装一件。初始商品价 699 元，运费 10 元，使用该券应付 589 元 |
-| [订单](http://127.0.0.1:8027/#orders) → [商家](http://127.0.0.1:8027/#merchant/orders) | 用消费者模拟支付，用商家在声屿生活馆发货，再用消费者确认收货、写评价。建议用两个独立浏览器会话 |
-| [社区](http://127.0.0.1:8027/#community) → [我的文章](http://127.0.0.1:8027/#me/posts) → [知识审核](http://127.0.0.1:8027/#admin/knowledge) | 发布文章并授权，运营审核后可被检索。撤回后按内容版本即时拒绝引用 |
-| [运营概览](http://127.0.0.1:8027/#admin) | 查看缓存计数、Canal 连接、消息投递与异常，侧栏有发券对账、订单相关工单与助手轨迹 |
+| [跨会话记忆](docs/shopping.md#管理助手记忆) | 告诉助手「记住我喜欢科幻小说」。保存后另开对话问「推荐一本图书」，再勾选「本次忽略偏好记忆」比较回答。 |
+| [跨店比价](docs/shopping.md#找商品和比较价格) | 在 24 个大类、273 款示例商品中按规格筛选。打开「同款不同店」，核对不同门店的含运费报价，留意单册和套装的区别。 |
+| [社区与知识库](docs/shopping.md#发布笔记和授权) | 发布笔记并授权，用 `owner` 审核收录。撤回授权后，助手再次检索时会排除这篇笔记。 |
+| [限量券与秒杀](docs/orders.md#领券与限时购) | 参加限量活动，凭受理号查看结果。领券成功后去券包核对，商品抢购成功后去订单页模拟支付。 |
+| [商家与运营](docs/workspace.md) | 商家管理库存、配置促销和处理售后。运营人员可以核查发券记录、查看异常消息和助手执行轨迹。 |
 
-## 工程设计
+## 系统架构
 
-- [pickbuddy-web](pickbuddy-web/src/market/) 使用 React、TypeScript 和 Vite。Java 同源提供生产构建，浏览器只需要访问一个入口。
-- [pickbuddy-server](pickbuddy-server/) 使用 Spring Boot、MySQL、Redis、Memcached、Caffeine、Canal 和 RabbitMQ。交易、身份、社区、审核、价格和优惠都归 Java。
-- [pickbuddy-agent](pickbuddy-agent/market/) 复用 [Agent Runtime](pickbuddy-agent/buddy/agent/runtime.py)。FastAPI 负责 AI 管理和在线任务，独立 [Worker](pickbuddy-agent/market/worker.py) 负责授权、索引、撤回及评测。PostgreSQL 保存 AI 状态，Milvus 提供向量召回。
-- [deploy](deploy/) 提供本地基础设施、数据、迁移和验收脚本。`./deploy/stop.ps1` 停机保留卷，`./deploy/start.ps1` 再启动。只有运行专项测试才需要 `-Second`。
+浏览器只访问 Spring Boot。Java 服务负责身份、库存、价格与交易，Python 服务负责选购研究和记忆。后台 Worker 与 Agent 共用 Python 工程，独立运行。
 
-历史 v0.3.7 的原始组件和离线评测仍在各工程内。新版入口不运行旧单体，不接入爬虫、第三方商品或内容 API、网页搜索、小红书或 MCP。
+```mermaid
+flowchart TB
+    Web["React · TypeScript"] -->|HTTP / SSE| Java["Spring Boot · 业务 API"]
+    Java --> Data["MySQL · Redis · Memcached"]
+    Java <-->|任务与事件| MQ["RabbitMQ"]
+    MQ <--> Agent["FastAPI · 在线 Agent"]
+    MQ <--> Worker["Python Worker · 索引与记忆"]
+    Agent -->|只读工具| Java
+    Agent --> AI["PostgreSQL · Milvus"]
+    Worker --> AI
+```
+
+### 一次选购请求
+
+1. **理解需求。** [选购助手](pickbuddy-web/src/market/chat.tsx)提交问题。[Agent Runtime](pickbuddy-agent/buddy/agent/runtime.py) 根据[选购策略](pickbuddy-agent/market/research.py)分派商品查询和资料检索任务。需求不明确时先向用户追问。
+2. **核价与查证。** 商品任务查询在售规格、门店报价和优惠。[资料检索](pickbuddy-agent/market/search.py)用 RRF 合并 BM25 和 Milvus 的召回结果，引用前再次核对授权和文章版本。向量检索不可用时退回 BM25。
+3. **生成方案。** 回答附带报价和来源，用户可以追问、编辑需求或保存方案。[偏好记忆](pickbuddy-agent/market/memory.py)可以限定适用品类和场景，后台整理工作由 [Worker](pickbuddy-agent/market/worker.py) 执行。
+
+### 一次限量券请求
+
+[领券接口](pickbuddy-server/src/main/java/cn/pickbuddy/Claims.java)用 Redis Lua 在一次原子操作中检查重复请求、预扣库存并写入 Redis Stream。接口返回受理号后，Java 服务把领取意图和待发送事件写入同一个 MySQL 事务，再通过 [RabbitMQ](pickbuddy-server/src/main/java/cn/pickbuddy/Messaging.java) 异步发券。用户可以凭受理号查询最终结果。
+
+## 限量券压测
+
+本机单个 Java 实例，JMeter 100 线程，1 秒启动。每轮 10,000 个用户各领一次，库存 10,000 张。三种实现轮换执行，表中各项取三轮中位数。
+
+| 实现 | 接口 QPS | 平均耗时 | P95 | P99 |
+| --- | ---: | ---: | ---: | ---: |
+| MySQL 同步发券 | 156.90 | 613.61 ms | 1,236 ms | 1,726 ms |
+| Redis Lua 预扣，同步发券 | 137.94 | 708.50 ms | 1,301 ms | 1,610 ms |
+| Redis Lua 预扣，RabbitMQ 异步发券 | **2,668.80** | **32.51 ms** | **60 ms** | **101 ms** |
+
+库存充足时，增加预扣步骤后仍同步发券，接口反而更慢。改成异步受理后，**接口 QPS 达到 MySQL 同步方案的约 17 倍**。同步接口返回时已发券，异步接口返回时只完成了预扣。这个倍数只衡量接口受理能力，最终发券结果另行对账。
+
+[JMeter 测试计划](deploy/checks/seckill.jmx) · [对照实验脚本](deploy/checks/seckill.py) · [同步预扣对照组](pickbuddy-server/src/test/java/cn/pickbuddy/SynchronousReservation.java) · [指标复算](deploy/checks/seckill_review.py)
+
+## 参与贡献
+
+从 `main` 创建开发分支，提交 Pull Request 时说明改动、验证步骤和结果。界面改动请附截图，涉及用户操作的改动请同步更新[用户手册](docs/README.md)。请勿提交本地配置、账号或运行数据。
+
+下面的检查可在仓库根目录执行，无需启动数据库或模型服务。
+
+```powershell
+uv sync --project pickbuddy-agent --frozen
+./pickbuddy-agent/.venv/Scripts/python.exe -m pytest -q deploy/checks/test_seckill.py pickbuddy-agent/tests/test_market_local.py pickbuddy-agent/tests/test_architecture.py
+```
+
+## 许可证
+
+[MIT](LICENSE) © 2026 Dawnbu
