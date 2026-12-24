@@ -1,5 +1,6 @@
+import { api as market } from "./market/shared";
 import { useEffect, useState } from "react";
-import { api } from "./admin";
+import { api } from "./evaluationAccess";
 import "./harness.css";
 
 export type Gate = {
@@ -43,7 +44,16 @@ export default function ToolHealth() {
   const [error, warn] = useState("");
   async function refresh() {
     try {
-      set(await api<Record<string, Health>>("/tool-health"));
+      if (location.hash.startsWith("#admin/")) {
+        const cfg = await market("/api/ai/config");
+        set(
+          Object.fromEntries(
+            Object.entries(cfg.gates as Record<string, Health>).map(
+              ([k, v]) => [k, { ...v, version: String(cfg.revision) }],
+            ),
+          ),
+        );
+      } else set(await api<Record<string, Health>>("/tool-health"));
       warn("");
     } catch (e) {
       warn((e as Error).message);
@@ -87,7 +97,11 @@ export default function ToolHealth() {
               </p>
               <a
                 className="accent"
-                href={"/admin/errors?days=all&tool=" + tool}
+                href={
+                  (location.hash.startsWith("#admin/")
+                    ? "#admin/errors?days=0&tool="
+                    : "/admin/errors?days=all&tool=") + tool
+                }
               >
                 调用 {g.calls} · 故障 {g.errors} · 拦截 {g.blocked} ↗
               </a>

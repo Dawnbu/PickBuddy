@@ -72,7 +72,7 @@ def remember(query):
 
 
 def prefs(**opts):
-    return u.post(PREF, action="save", model="local-rules", memory=True, **opts)
+    return u.post(PREF, action="save", memory=True, **opts)
 
 
 def clear():
@@ -205,7 +205,7 @@ saved(ask("以后我改穿M码的短袖"))
 assert len(u.get(MEM)) == 1 and "M码" in u.get(MEM)[0]["body"]
 assert "未找到" in answer("记住我的密码是示例")["text"]
 assert len(u.get(MEM)) == 1
-u.post(PREF, action="save", memory=False, model="local-rules")
+u.post(PREF, action="save", memory=False)
 assert not answer("买短袖")["usedMemory"]
 prefs(automatic=True)
 assert answer("买短袖")["usedMemory"]

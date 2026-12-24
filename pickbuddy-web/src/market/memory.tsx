@@ -122,16 +122,7 @@ export function Memory() {
         <p>
           <small>停用后保留已有记录，暂停跨会话读取与自动写入。删除记忆不会删除历史对话。</small>
         </p>
-        <label className="row">
-          选购与记忆整理
-          <select value={options.model} onChange={(e) => settings({ model: e.target.value })}>
-            {options.models.map((x: string) => (
-              <option key={x} value={x}>
-                {x === "local-rules" ? "本地规则" : x}
-              </option>
-            ))}
-          </select>
-        </label>
+        <Link to="me/models">管理模型与个人 API Key</Link>
       </section>
       <details className="panel">
         <summary>添加记忆</summary>

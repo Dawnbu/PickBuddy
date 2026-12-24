@@ -45,7 +45,13 @@ def settings():
     return name, encoded
 
 
+class GatewayAdmin(dict):
+    """Internal identity created only after authenticating the Java gateway."""
+
+
 def validate(c, session, *, writing=False):
+    if isinstance(session, GatewayAdmin):
+        return
     name, _ = settings()
     if session["role"] == "owner":
         valid = session["username"] == name

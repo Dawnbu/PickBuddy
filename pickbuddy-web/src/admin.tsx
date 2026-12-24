@@ -1,4 +1,4 @@
-import { createContext, useState, useEffect, type FormEvent } from "react";
+import { useState, useEffect, type FormEvent } from "react";
 import {
   UserCog,
   ListChecks,
@@ -50,18 +50,8 @@ const loginPath = "/admin/login";
 const isLogin = path === loginPath;
 const channel = new BroadcastChannel("pb-admin-session");
 const abort = new AbortController();
-type User = {
-  username: string;
-  expires: number;
-  role: string;
-  sensitive: boolean;
-};
-export const Access = createContext<User>({
-  username: "",
-  expires: 0,
-  role: "viewer",
-  sensitive: false,
-});
+import {Access,type User} from "./evaluationAccess";
+export {Access};
 export const roleNames: Record<string, string> = {
   owner: "主管理员",
   operator: "运营",

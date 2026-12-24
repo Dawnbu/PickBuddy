@@ -131,7 +131,15 @@ async def recall(runtime, r):
     measured = {}
     try:
         if adapter is not None:
+            adapter.begin_recall = lambda: runtime.store.update(
+                rid,
+                "model_start",
+                "正在核对历史依据",
+                key,
+                lambda r, t: runtime.reserve(r, t, "models"),
+            )
             items, answer, depth = await asyncio.to_thread(adapter.recall, r)
+            measured = getattr(adapter, "measured", {})
         elif history or (not answer and r["subject"] == "self"):
             async with asyncio.timeout(8 if history else 1.5):
                 uid, items = await asyncio.to_thread(read_views, r, product, history)
@@ -229,7 +237,7 @@ async def recall(runtime, r):
             else {}
         ),
         duration_ms=round((time.time() - started) * 1000),
-        **measured,
+        **{k: v for k, v in measured.items() if k != "code" or depth != "unavailable"},
     )
 
 

@@ -120,10 +120,15 @@ def recall(query, category, limit=3):
         rankings.append([int(d["id"]) for d in hits if int(d["id"]) in corpus])
     except Exception:
         logging.warning("vector recall unavailable, using BM25")
+    from .passages import retrieve
+
+    parents, routes = retrieve(query, corpus)
     scores = Counter()
     for ranking in rankings:
         for pos, idx in enumerate(ranking):
             scores[idx] += 1 / (60 + pos)
+    for pos, idx in enumerate(parents):
+        scores[idx] += 1 / (2 + pos)
     found = []
     for idx in sorted(
         scores,
@@ -135,11 +140,15 @@ def recall(query, category, limit=3):
         reverse=True,
     )[:12]:
         r = corpus[idx]
-        if bm25(idx) <= 0:
+        if bm25(idx) <= 0 and idx not in parents:
             continue
         current = read_post(idx, r["version"])
         if current:
-            quote, start = excerpt(current["body"], query)
+            if idx in parents:
+                start, end = parents[idx]
+                quote = current["body"][start:end]
+            else:
+                quote, start = excerpt(current["body"], query)
             found.append(
                 dict(
                     id=f"post-{idx}",
@@ -149,9 +158,40 @@ def recall(query, category, limit=3):
                     excerpt=quote,
                     offset=start,
                     model=current["model"],
-                    method="BM25 + Milvus RRF" if len(rankings) > 1 else "BM25",
+                    relation=current.get("relation"),
+                    method=("Milvus RRF · " + " + ".join(routes))
+                    if idx in parents
+                    else ("BM25 + Milvus RRF" if len(rankings) > 1 else "BM25"),
                 )
             )
             if len(found) >= limit:
                 break
     return found
+
+
+def referenced(article, query):
+    if not isinstance(article, dict) or not all(
+        type(article.get(k)) is int for k in ("id", "version")
+    ):
+        return
+    pid, version = article["id"], article["version"]
+    with connect() as c:
+        if not c.execute(
+            "SELECT 1 FROM article WHERE id=%s AND version=%s AND state='approved'",
+            (pid, version),
+        ).fetchone():
+            return
+    post = read_post(pid, version)
+    if post:
+        quote, offset = excerpt(post["body"], query)
+        return dict(
+            id=f"post-{pid}",
+            postId=pid,
+            version=version,
+            title=post["title"],
+            excerpt=quote,
+            offset=offset,
+            model=post["model"],
+            relation=post.get("relation"),
+            method="用户指定的授权笔记",
+        )

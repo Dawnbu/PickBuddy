@@ -174,6 +174,15 @@ class Runtime:
                     code = source.upper() + ("_TIMEOUT" if timeout else "_UNAVAILABLE")
 
                     context = {}
+                    if hasattr(error, "counters"):
+                        context.update(
+                            usage.measure(
+                                (None, *error.counters),
+                                "",
+                                "",
+                                r["agent"]["roles"].get(t["role"], {}),
+                            )
+                        )
                     if isinstance(error, ToolFault):
                         context = dict(
                             error.details,
@@ -230,6 +239,29 @@ class Runtime:
                         code = "INVALID_REFERENCE"
 
                     hint = "动作或参数无效。请检查权限、预算和引用，只使用返回的 ID。"
+                    rejection = {}
+                    if code == "TOOL_ARGUMENT":
+                        detail = str(error)
+                        if detail not in {
+                            "工具参数无效",
+                            "未知品类",
+                            "检索词过长",
+                            "编号无效",
+                            "编号不在候选中",
+                            "需要先检索商品",
+                            "需要先检索资料",
+                            "重复检索",
+                        }:
+                            detail = "工具参数未通过校验"
+                        rejection["validation"] = detail
+                        if action.get("tool") in self.domain.permissions.get(
+                            t["role"], ()
+                        ):
+                            rejection["tool"] = action["tool"]
+                        hint = (
+                            detail
+                            + "。只使用已返回的编号，不得重复相同查询。资料已足够时请直接 FINISH。"
+                        )
                     if action.get("action") == "FINISH":
                         hint = "请重新按已核价表核对型号、规格和差价。仅推荐筛选符合的规格，refs 中必须有对应的实际证据编号，无把握可不推荐。"
                     if action.get("action") == "DELEGATE" and r["batches"] >= 2:
@@ -251,6 +283,7 @@ class Runtime:
                         reason=type(error).__name__,
                         code=code,
                         source="runtime",
+                        **rejection,
                     )
                     if r["tasks"][tid]["invalid"] >= 2:
                         raise Limit("连续无效动作")
@@ -271,9 +304,26 @@ class Runtime:
                 }
             else:
                 detail = {"code": "BUDGET_EXCEEDED", "source": "runtime"}
-            if isinstance(error, model.ModelUnavailable) and r.get("profile"):
+            if hasattr(error, "counters"):
+                detail.update(
+                    usage.measure(
+                        (None, *error.counters),
+                        "",
+                        "",
+                        r["agent"]["roles"].get(t["role"], {}),
+                    )
+                )
+            if isinstance(error, model.ModelUnavailable) and (
+                r.get("profile") or r.get("personal")
+            ):
                 detail["code"] = "PERSONAL_API"
-                self.store.stop(rid, "Failed", str(error), **detail)
+                self.store.stop(
+                    rid,
+                    "Failed",
+                    str(error),
+                    **({"tid": tid} if r.get("personal") else {}),
+                    **detail,
+                )
             else:
                 self.fail(rid, tid, str(error), **detail)
         except Exception as error:  # noqa: BLE001 - isolate failures from siblings.

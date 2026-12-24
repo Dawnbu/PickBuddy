@@ -1,5 +1,5 @@
 import { useContext, useEffect, useState } from "react";
-import { Access, api } from "./admin";
+import { Access, api } from "./evaluationAccess";
 import { Models, statusName } from "./share";
 import "./knowledge.css";
 

@@ -155,6 +155,9 @@ function App() {
         <div className="row">
           <a href="#merchant">商家中心</a>
           {me.kind === "ADMIN" && <a href="#admin">平台管理</a>}
+          {["SUPPORT", "REVIEWER", "PUBLISHER", "AUDITOR"].includes(me.kind) && (
+            <a href="#admin/tickets">工单管理</a>
+          )}
           <a href="#me/tickets">帮助与反馈</a>
         </div>
       </footer>

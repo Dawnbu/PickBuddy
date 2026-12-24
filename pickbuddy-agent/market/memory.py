@@ -2,9 +2,10 @@
 
 import re
 
+from psycopg.types.json import Jsonb
+
 from buddy.memory import policy, short_term
 from buddy.memory.long_term import ALLOW, DENY
-from psycopg.types.json import Jsonb
 
 from . import memory_index
 from . import preferences as prefs
@@ -34,11 +35,27 @@ def history(c, r, options):
         (r.get("parent_run"), uid, r["sid"], epoch),
     ).fetchone()
     old = row["snapshot"] if row else {}
-    if old and (
-        old.get("model") != options.get("model", "local-rules")
-        or not valid(c, uid, old.get("refs"))
-    ):
+    if old and not valid(c, uid, old.get("refs")):
         old = {}
+    if old and old.get("model") != options.get("model"):
+        # A confirmed switch retains the selection, never prior messages or summaries.
+        allowed = {
+            "category",
+            "sub",
+            "term",
+            "cap",
+            "specs",
+            "features",
+            "scene",
+            "brand",
+            "models",
+            "related",
+            "candidates",
+            "gift",
+            "ignored",
+            "no_in_ear",
+        }
+        old = {k: v for k, v in old.items() if k in allowed}
     return epoch, old
 
 
@@ -46,10 +63,17 @@ class Conversation:
     def __init__(self, market, request, options, epoch, old):
         self.market = market
         self.options = options
+        self.memory_model = market.engine
+        if market.engine.startswith("personal:"):
+            from .models import system_ready
+
+            self.memory_model = "system" if system_ready() else ""
         self.epoch = epoch
         self.request = request
         self.old = old
         self.forget = None
+        self.measured = {}
+        self.begin_recall = None
         self.pending = False
         self.msg = msg = request["question"]
         self.gift = bool(re.search(policy.GIFT, msg))
@@ -301,10 +325,13 @@ class Conversation:
         if not hits and rows:
             scores = memory_index.rank(msg, [x["id"] for x in rows])
             choices = sorted(rows, key=lambda x: -scores.get(x["id"], 0))[:40]
+            if self.memory_model and self.begin_recall:
+                self.begin_recall()
             choice = local_json(
-                self.market.engine,
+                self.memory_model,
                 '从摘要选相关记录，返回 JSON {"ids":[整数编号]}，无关时返回空数组。',
                 {"问题": msg, "摘要": choices},
+                measured=self.measured,
             )
             ids = choice.get("ids")
             hits = (
@@ -365,6 +392,7 @@ class Conversation:
         refs = {str(k): v for k, v in r.get("memory_refs", {}).items()}
         snap = {
             "model": self.market.engine,
+            "memory_model": self.memory_model,
             "learn": bool(self.parts),
             "automatic": self.options.get("automatic", False),
             "refs": {**self.old.get("refs", {}), **refs},

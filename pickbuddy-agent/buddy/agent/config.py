@@ -24,6 +24,7 @@ class Role(Body):
     tool_limit: int | None = Field(None, ge=1)
     input_price: float | None = Field(None, ge=0, allow_inf_nan=False)
     output_price: float | None = Field(None, ge=0, allow_inf_nan=False)
+    cached_price: float | None = Field(None, ge=0, allow_inf_nan=False)
 
 
 TOOLS = sorted(set().union(*ROLES.values()))
@@ -73,6 +74,20 @@ class Settings(Body):
         return self
 
 
+def tariff(prefix="MODEL"):
+    import math
+
+    rates = {}
+    for key in ("input_price", "output_price", "cached_price"):
+        raw = os.getenv(prefix + "_" + key.upper())
+        if raw:
+            value = float(raw)
+            if value < 0 or not math.isfinite(value):
+                raise ValueError("单价应为非负有限数")
+            rates[key] = value
+    return rates
+
+
 def defaults():
     return {
         "name": "系统初始配置",
@@ -86,6 +101,7 @@ def defaults():
                 "tool_limit": None,
                 "input_price": None,
                 "output_price": None,
+                **tariff(),
             }
             for role, tools in ROLES.items()
         },

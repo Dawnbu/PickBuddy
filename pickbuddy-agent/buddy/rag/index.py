@@ -45,7 +45,7 @@ def cloud():
     return httpx.Client(limits=httpx.Limits(max_connections=8, keepalive_expiry=60))
 
 
-def embed(value):
+def embed(value, *, meter=None):
     key = os.environ["ARK_API_KEY"]
     if not key:
         raise ValueError("ARK_API_KEY")
@@ -61,7 +61,17 @@ def embed(value):
         timeout=8,
     )
     response.raise_for_status()
-    vector = response.json()["data"]["embedding"]
+    body = response.json()
+    if meter is not None:
+        from buddy.llm.client import counts
+
+        total, meta = counts(body)
+        meter.update(
+            meta,
+            tokens=total,
+            usage_source="response" if total is not None else "missing",
+        )
+    vector = body["data"]["embedding"]
     if (
         len(vector) != DIM
         or not all(math.isfinite(x) for x in vector)

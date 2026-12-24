@@ -6,6 +6,16 @@ Set-Location -LiteralPath $root
 $run=Join-Path $root '.runtime/v04'
 New-Item -Path $run -ItemType Directory -Force | Out-Null
 $env:PYTHON_DOTENV_DISABLED='1'
+# The per-installation profile key must survive rebuilds. Never rotate it implicitly.
+if (!$env:PROFILE_MASTER_KEY) {
+    $keyPath=Join-Path $run 'profiles.key'
+    if (!(Test-Path -LiteralPath $keyPath)) {
+        $bytes=[byte[]]::new(32)
+        [Security.Cryptography.RandomNumberGenerator]::Fill($bytes)
+        [IO.File]::WriteAllText($keyPath,[Convert]::ToBase64String($bytes))
+    }
+    $env:PB_PROFILE_KEY_FILE=$keyPath
+}
 $env:PYTHONIOENCODING='utf-8'
 $python=Join-Path $root 'pickbuddy-agent/.venv/Scripts/python.exe'
 $jar='pickbuddy-server/target/pickbuddy-server-0.4.0.jar'

@@ -101,6 +101,8 @@ class Client:
         return self.call("GET", url, expect=expect)
 
     def post(self, url, expect=None, req=None, **kwargs):
+        if url == "/sessions" and "model" not in kwargs and os.getenv("PB_TEST_MODEL"):
+            kwargs.update(model=os.environ["PB_TEST_MODEL"], confirm=True)
         return self.call("POST", url, kwargs, expect=expect, req=req)
 
     def chat(self, sid, q, version=0, **more):
@@ -117,5 +119,6 @@ class Client:
                 if (x := self.get("/runs/" + r["id"]))["state"]
                 not in ("Running", "Pending")
                 else None
-            )
+            ),
+            timeout=210,
         )

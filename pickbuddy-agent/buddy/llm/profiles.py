@@ -244,23 +244,36 @@ def select(body: Choice, uid: User, sid: str = ""):
 
 
 async def complete(uid, pid, version, system, context):
+    def lookup():
+        with db.engine.connect() as c:
+            profile = owned(c, uid, pid, version)
+            if not c.scalar(
+                text("""SELECT enabled AND revoked_at IS NULL AND consent_version=:notice
+                    FROM users WHERE id=:uid"""),
+                {"uid": uid, "notice": db.NOTICE},
+            ):
+                raise model.ModelUnavailable("云端授权已失效")
+            return profile
+
+    return await request_action(uid, pid, lookup, system, context)
+
+
+async def request_action(uid, pid, lookup, system, context, *, deployment_base=""):
+    """Use a pinned address and recheck ownership after DNS, before decryption."""
     try:
         async with asyncio.timeout(30):
-            with db.engine.connect() as c:
-                profile = owned(c, uid, pid, version)
-            url = address(profile.base)
-            ip = await resolve(url.host)
+            base = lookup().base
+            # Only the exact HTTPS endpoint selected by the operator may use
+            # deployment DNS (e.g. split DNS). Never trust a user-supplied host/path.
+            if deployment_base and base == deployment_base:
+                url = endpoint = address(deployment_base)
+            else:
+                url = address(base)
+                endpoint = url.copy_with(host=await resolve(url.host))
             async with httpx.AsyncClient(
                 trust_env=False, timeout=25, follow_redirects=False
             ) as client:
-                with db.engine.connect() as c:
-                    profile = owned(c, uid, pid, version)
-                    if not c.scalar(
-                        text("""SELECT enabled AND revoked_at IS NULL AND consent_version=:notice
-                            FROM users WHERE id=:uid"""),
-                        {"uid": uid, "notice": db.NOTICE},
-                    ):
-                        raise model.ModelUnavailable("云端授权已失效")
+                profile = lookup()
                 data = profile.secret
                 key = (
                     encryptor()
@@ -269,7 +282,7 @@ async def complete(uid, pid, version, system, context):
                 )
                 async with client.stream(
                     "POST",
-                    url.copy_with(host=ip),
+                    endpoint,
                     extensions={"sni_hostname": url.host},
                     headers={
                         "Host": url.netloc.decode(),
@@ -306,7 +319,12 @@ async def complete(uid, pid, version, system, context):
                     if not isinstance(content, str) or key in content:
                         raise ValueError()
 
-                    Action.model_validate_json(content)
+                    try:
+                        Action.model_validate_json(content)
+                    except ValueError:
+                        exc = model.ModelUnavailable("个人 API 未返回有效 JSON 动作")
+                        exc.counters = (tokens, usage)
+                        raise exc from None
                     return content, tokens, usage
     except (httpx.TimeoutException, TimeoutError):
         raise model.ModelUnavailable("个人 API 请求超时") from None

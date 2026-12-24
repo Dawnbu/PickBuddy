@@ -35,6 +35,8 @@ public class MarketApplication implements WebMvcConfigurer {
         a
           .dispatcherTypeMatchers(jakarta.servlet.DispatcherType.ASYNC)
           .permitAll()
+          .requestMatchers("/api/admin/tickets", "/api/admin/tickets/*")
+          .hasAnyRole("ADMIN","SUPPORT","REVIEWER","PUBLISHER","AUDITOR")
           .requestMatchers("/api/admin/**")
           .hasRole("ADMIN")
           .requestMatchers("/internal/**")

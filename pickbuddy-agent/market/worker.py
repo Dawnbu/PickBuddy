@@ -12,9 +12,10 @@ import uuid
 import pika
 from psycopg.types.json import Jsonb
 
-from . import consolidation, preferences, memory_index
+from . import consolidation, memory_index, passages, preferences
 from .search import index, recall
 from .storage import connect, event, java, read_post, setup
+from .tracing import snapshot
 
 
 def broker():
@@ -126,11 +127,22 @@ def apply(c, topic, b, result):
     if topic == "ai.revoke":
         preferences.revoke(c, b["uid"], b.get("sid"))
         c.execute(
+            """DELETE FROM trace_aux WHERE rid IN (SELECT rid FROM (
+          SELECT rid,uid,sid FROM trace UNION ALL SELECT rid,uid,sid FROM agent_checkpoint
+        ) owners WHERE uid=%s AND (%s::text IS NULL OR sid=%s))""",
+            (b["uid"], b.get("sid"), b.get("sid")),
+        )
+        c.execute(
+            "DELETE FROM agent_checkpoint WHERE uid=%s AND (%s::text IS NULL OR sid=%s)",
+            (b["uid"], b.get("sid"), b.get("sid")),
+        )
+        c.execute(
             "DELETE FROM trace WHERE uid=%s AND (%s::text IS NULL OR sid=%s)",
             (b["uid"], b.get("sid"), b.get("sid")),
         )
         if not b.get("sid"):
             c.execute("DELETE FROM settings WHERE uid=%s", (b["uid"],))
+            c.execute("DELETE FROM personal_model WHERE uid=%s", (b["uid"],))
     elif topic.startswith("knowledge."):
         p = (
             read_post(b["postId"], b["version"])
@@ -157,21 +169,49 @@ def apply(c, topic, b, result):
             ),
         )
     elif topic == "ai.run":
+        c.execute("DELETE FROM agent_checkpoint WHERE rid=%s", (b["rid"],))
         if result is None:
             return
         r, state, answer, steps, memory, run = result
         response = java.get(f"runs/{r['id']}/context")
-        if response.status_code != 404:
-            response.raise_for_status()
+        cancelled = response.status_code == 404
+        if cancelled:
+            status = java.get(f"runs/{r['id']}/cancelled")
+            if status.status_code == 404:
+                return
+            status.raise_for_status()
+            state = "Cancelled"
+            run["impact"] = "cancelled"
+            steps.append(
+                dict(
+                    kind="terminal",
+                    task="root",
+                    role="Coordinator",
+                    status=state,
+                    at=time.time(),
+                    seq=len(steps) + 1,
+                    message="已取消，迟到结果未写入会话",
+                )
+            )
         else:
-            return
+            response.raise_for_status()
         c.execute(
-            "INSERT INTO trace VALUES(%s,%s,%s,%s,%s,now()) ON CONFLICT DO NOTHING",
-            (r["id"], r["uid"], r["sid"], Jsonb(steps), state),
+            "INSERT INTO trace(rid,uid,sid,steps,state,created,metrics) VALUES(%s,%s,%s,%s,%s,now(),%s) ON CONFLICT DO NOTHING",
+            (
+                r["id"],
+                r["uid"],
+                r["sid"],
+                Jsonb(steps),
+                state,
+                Jsonb(snapshot(run)),
+            ),
         )
+        if cancelled:
+            return
         ok = memory.save(c, run, state)
         if not ok:
             state = "Failed"
+            c.execute("UPDATE trace SET state='Failed' WHERE rid=%s", (b["rid"],))
             answer = {"text": "记忆或授权已更新，请重新提问。"}
         event(
             c,
@@ -188,6 +228,15 @@ def apply(c, topic, b, result):
                 }[state],
             ),
         )
+    elif topic == "job.feedback":
+        c.execute(
+            """INSERT INTO bad_cases(id,source,kind,rid,actor)
+          SELECT %s,'run:'||rid,%s,rid,'system' FROM trace WHERE rid=%s AND uid=%s
+          ON CONFLICT(source) DO NOTHING""",
+            (uuid.uuid4().hex, b["kind"], b["rid"], b["uid"]),
+        )
+    elif topic in ("job.embed", "job.lab"):
+        return
     elif topic == "job.memory":
         consolidation.commit(c, result)
     elif topic == "job.evaluate":
@@ -210,15 +259,15 @@ def apply(c, topic, b, result):
         raise ValueError("unknown topic")
 
 
-def work(channels):
+def work(channels, experiments=False):
     while True:
         try:
             with connect() as c:
                 row = c.execute(
-                    """UPDATE inbox SET state='running',due=now()+interval '240 seconds',lease=%s
+                    """UPDATE inbox SET resumed=(state='running'),state='running',due=now()+interval '240 seconds',lease=%s
                     WHERE (channel,eid)=(SELECT channel,eid FROM inbox WHERE channel=ANY(%s) AND state IN ('ready','running')
-                    AND due<=now() ORDER BY channel='control' DESC,due LIMIT 1 FOR UPDATE SKIP LOCKED) RETURNING *""",
-                    (uuid.uuid4().hex, channels),
+                    AND (topic='job.lab')=%s AND due<=now() ORDER BY channel='control' DESC,due LIMIT 1 FOR UPDATE SKIP LOCKED) RETURNING *""",
+                    (uuid.uuid4().hex, channels, experiments),
                 ).fetchone()
             if not row:
                 time.sleep(0.18 if "online" in channels else 0.5)
@@ -229,7 +278,15 @@ def work(channels):
                 if topic == "ai.run":
                     from .research import research
 
-                    result = asyncio.run(research(b))
+                    result = asyncio.run(
+                        research(b, interrupted=bool(row["attempt"] or row["resumed"]))
+                    )
+                elif topic == "job.lab":
+                    from . import lab
+
+                    lab.execute(b["kind"])
+                elif topic == "job.embed":
+                    passages.build(b["id"])
                 elif topic == "job.memory":
                     result = consolidation.prepare(b["rid"])
                 with connect() as c:
@@ -248,6 +305,9 @@ def work(channels):
                         ("dead" if dead else "ready", type(e).__name__, row["lease"]),
                     ).rowcount
                     if changed and dead and topic == "ai.run":
+                        c.execute(
+                            "DELETE FROM agent_checkpoint WHERE rid=%s", (b["rid"],)
+                        )
                         event(
                             c,
                             "run.failed",
@@ -266,6 +326,7 @@ def work(channels):
 def indexing():
     while True:
         try:
+            passages.cleanup()
             index()
         except Exception:
             logging.exception("index retry")
@@ -289,6 +350,7 @@ def start(online):
         launch(publish)
     else:
         launch(indexing)
+        launch(work, channels, True)
 
 
 if __name__ == "__main__":

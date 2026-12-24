@@ -59,7 +59,7 @@ def system_prices(run, model_name):
     # Auxiliary calls use the default provider. Only reuse an unambiguous matching tariff.
     targets = run.get("agent", {}).get("roles", {}).values()
     rates = {
-        (cfg["input_price"], cfg["output_price"])
+        (cfg["input_price"], cfg["output_price"], cfg.get("cached_price"))
         for cfg in targets
         if cfg.get("model") == model_name
         and cfg.get("provider") == "default"
@@ -68,8 +68,12 @@ def system_prices(run, model_name):
     }
     if len(rates) != 1:
         return {}
-    incoming, outgoing = rates.pop()
-    return {"input_price": incoming, "output_price": outgoing}
+    incoming, outgoing, cached = rates.pop()
+    return {
+        "input_price": incoming,
+        "output_price": outgoing,
+        **({"cached_price": cached} if cached is not None else {}),
+    }
 
 
 def measure(response, prompt, context, prices):
@@ -81,6 +85,12 @@ def measure(response, prompt, context, prices):
         x is None or type(x) is int and x >= 0 for x in (incoming, outgoing, total)
     ):
         incoming = outgoing = total = None
+    fields = {
+        k: meta[k]
+        for k in ("cached_tokens", "reasoning_tokens")
+        if type(meta.get(k)) is int and meta[k] >= 0
+    }
+    origin = "response" if total is not None else "sum"
     estimated = False
     if total is None:
         if incoming is not None and outgoing is not None:
@@ -93,16 +103,33 @@ def measure(response, prompt, context, prices):
                 outgoing = len(raw)
             total = incoming + outgoing
     cost = None
-    if not estimated and None not in (
+    if estimated:
+        origin = "estimate"
+    elif total is None:
+        origin = "missing"
+    elif None not in (incoming, outgoing) and total != incoming + outgoing:
+        origin = "inconsistent"
+    if origin in ("response", "sum") and None not in (
         incoming,
         outgoing,
         prices.get("input_price"),
         prices.get("output_price"),
     ):
+        fields.update(
+            input_price=prices["input_price"], output_price=prices["output_price"]
+        )
+        cached = fields.get("cached_tokens", 0)
+        rate = prices.get("cached_price")
+        if rate is not None:
+            fields["cached_price"] = rate
         cost = (
-            incoming * prices["input_price"] + outgoing * prices["output_price"]
+            (incoming - cached) * prices["input_price"]
+            + cached * (rate if rate is not None else prices["input_price"])
+            + outgoing * prices["output_price"]
         ) / 1_000_000
     return {
+        **fields,
+        "usage_source": origin,
         "input_tokens": incoming,
         "output_tokens": outgoing,
         "tokens": total,
