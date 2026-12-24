@@ -21,25 +21,6 @@ class Operations {
     this.hot = hot;
   }
 
-  @GetMapping("/api/personal")
-  Object records() {
-    return db.list("SELECT * FROM personal WHERE uid=? ORDER BY id DESC", uid());
-  }
-
-  @PostMapping("/api/personal")
-  Object note(@RequestBody JsonNode b) {
-    String kind = str(b, "kind", 25);
-    if (kind.equals("remove")) return db.exec(
-      "DELETE FROM personal WHERE id=? AND uid=?",
-      b.path("id").asLong(),
-      uid()
-    );
-    return Map.of(
-      "id",
-      db.insert("INSERT INTO personal(uid,kind,body) VALUES(?,?,?)", uid(), kind, str(b, "body", 4000))
-    );
-  }
-
   @GetMapping("/api/me/notices")
   Object notices() {
     return db.list("SELECT * FROM notice WHERE uid=? ORDER BY id DESC LIMIT 100", uid());
@@ -48,49 +29,6 @@ class Operations {
   @PostMapping("/api/me/notices/read")
   void read() {
     db.exec("UPDATE notice SET seen=1 WHERE uid=?", uid());
-  }
-
-  @GetMapping("/api/me/tickets")
-  Object tickets() {
-    return db.list("SELECT * FROM ticket WHERE uid=? ORDER BY id DESC", uid());
-  }
-
-  @PostMapping("/api/me/tickets")
-  Object ticket(@RequestBody JsonNode b) {
-    return Map.of(
-      "id",
-      db.insert(
-        "INSERT INTO ticket(uid,kind,ref,detail) VALUES(?,?,?,?)",
-        uid(),
-        str(b, "kind", 30),
-        b.path("ref").asText(""),
-        str(b, "detail", 2000)
-      )
-    );
-  }
-
-  @PostMapping("/api/admin/tickets/{id}")
-  void answer(@PathVariable long id, @RequestBody JsonNode b) {
-    db.atomic(() -> {
-      var t = db.one("SELECT * FROM ticket WHERE id=? AND uid<>? FOR UPDATE", id, uid());
-      String answer = str(b, "answer", 1000);
-      check(
-        db.exec(
-          "UPDATE ticket SET answer=?,version=version+1,state='ANSWERED' WHERE id=? AND version=?",
-          answer,
-          id,
-          b.path("version").asLong()
-        ) == 1,
-        "STALE_VERSION"
-      );
-      db.notice(
-        t.path("uid").asLong(),
-        "工单回复：" + answer.substring(0, Math.min(400, answer.length())),
-        "" + id
-      );
-      db.audit(uid(), "ticket.answer", id, "回复");
-      return null;
-    });
   }
 
   @GetMapping("/api/admin/dashboard")
@@ -109,6 +47,15 @@ class Operations {
         (SELECT count(*) FROM post) posts,(SELECT count(*) FROM trade_order) orders,
         (SELECT count(*) FROM coupon) coupons,(SELECT count(*) FROM inbox) deliveries"""
       ),
+      "decisions",db.one("""
+        SELECT COUNT(*) completed,COUNT(DISTINCT r.uid) people,COUNT(DISTINCT r.sid) sessions,
+          SUM(d.saved) recorded,SUM(d.rated) rated,SUM(d.helpful) helpful,
+          COUNT(DISTINCT IF(d.saved AND d.helpful,r.uid,NULL)) helped
+        FROM chat_run r LEFT JOIN (SELECT rid,MAX(kind='决定') saved,
+          MAX(kind='评价') rated,MAX(kind='评价' AND body='有帮助') helpful
+          FROM personal GROUP BY rid) d ON d.rid=r.id
+        WHERE r.state='Completed' AND r.created_at>=DATE_FORMAT(NOW(),'%Y-%m-01')"""),
+      "distribution", db.list("SELECT decision,COUNT(*) n FROM personal WHERE decision IS NOT NULL GROUP BY decision"),
       "outbox",
       db.list("SELECT topic,state,COUNT(*) n FROM outbox GROUP BY topic,state"),
       "issues",
@@ -116,7 +63,7 @@ class Operations {
     );
   }
 
-  @GetMapping("/api/admin/{kind:shops|listings|users|tickets|audit|claims|events|campaigns|reconciliation}")
+  @GetMapping("/api/admin/{kind:shops|listings|users|audit|claims|events|campaigns|reconciliation}")
   Object list(@PathVariable String kind) {
     return switch (kind) {
       case "shops" -> db.list("SELECT * FROM shop ORDER BY state='PENDING' DESC,id DESC LIMIT 100");
@@ -124,7 +71,6 @@ class Operations {
       case "users" -> db.list(
         "SELECT id,nickname,kind,enabled,sample FROM account WHERE NOT (sample=1 AND password_hash='!') ORDER BY id DESC LIMIT 250"
       );
-      case "tickets" -> db.list("SELECT * FROM ticket ORDER BY id DESC LIMIT 100");
       case "audit" -> db.list("SELECT * FROM audit ORDER BY id DESC LIMIT 100");
       case "events" -> db.list(
         "SELECT event_id,topic,state,attempt,error,created_at FROM outbox ORDER BY created_at DESC LIMIT 100"
@@ -152,6 +98,8 @@ class Operations {
         "用户不可修改"
       );
       db.exec("DELETE FROM login_token WHERE uid=?", id);
+      if (!b.path("enabled").asBoolean()) db.exec(
+        "UPDATE chat_run SET state='Cancelled' WHERE uid=? AND state IN ('Pending','Running','WaitingUser')",id);
       db.audit(uid(), "user.change", id, str(b, "reason", 200));
       return null;
     });

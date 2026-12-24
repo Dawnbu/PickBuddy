@@ -55,6 +55,7 @@ class Db {
           String field = meta.getColumnLabel(k);
           Object v = rs.getObject(k);
           if (v != null && meta.getColumnTypeName(k).equals("JSON")) node.set(field, parse(rs.getString(k)));
+          else if (v instanceof java.sql.Date day) node.put(field, day.toLocalDate().toString());
           else if (v instanceof java.time.LocalDateTime date) node.put(
             field,
             date.toInstant(java.time.ZoneOffset.UTC).toString()

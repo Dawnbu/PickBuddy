@@ -1,3 +1,5 @@
+import { Purchase, Saved } from "./decisions";
+import { Models } from "./models";
 import { Memory } from "./memory";
 import { useState } from "react";
 import {
@@ -134,6 +136,22 @@ export function Post({ id }: { id: string }) {
       <div className="row actions">
         <Toggle type="like" label="喜欢" id={p.id} />
         <Toggle type="save" label="保存笔记" id={p.id} />
+        {p.granted && (
+          <Link
+            to={
+              "ask?article=" +
+              p.id +
+              "&edition=" +
+              p.version +
+              "&text=" +
+              encodeURIComponent(
+                "请结合这篇笔记分析" + (p.model || p.category || "文中的选购建议") + "的适用条件和局限",
+              )
+            }
+          >
+            让助手参考这篇笔记
+          </Link>
+        )}
         <button
           onClick={() => {
             const detail = prompt("举报原因");
@@ -301,7 +319,8 @@ const tabs: Row = {
   notices: "消息通知",
   posts: "我的文章",
   reactions: "收藏与关注",
-  personal: "选购方案",
+  personal: "选购方案与物品",
+  models: "模型设置",
   memory: "助手记忆",
   tickets: "反馈与工单",
 };
@@ -313,6 +332,7 @@ export function Account({ tab = "profile" }: { tab?: string }) {
         profile: "",
         posts: "/api/community/mine",
         memory: "",
+        models: "",
         personal: "/api/personal",
       } as Row
     )[tab] ?? "/api/me/" + tab;
@@ -338,7 +358,10 @@ export function Account({ tab = "profile" }: { tab?: string }) {
             <p>站内研究授权 · {me.consent ? "已开启" : "未开启"}</p>
             <button
               onClick={() => {
-                if (!me.consent || confirm("撤回将停止研究并异步清除助手偏好和轨迹。"))
+                if (
+                  !me.consent ||
+                  confirm("撤回将停止研究并异步清除助手偏好、个人模型配置、API Key 和轨迹。")
+                )
                   act("/api/me/consent", { accepted: !me.consent }, "PUT");
               }}
             >
@@ -367,6 +390,7 @@ export function Account({ tab = "profile" }: { tab?: string }) {
             </button>
           </div>
         )}
+        {tab === "models" && <Models />}
         {tab === "memory" && <Memory />}
         {tab === "tickets" && (
           <Form cls="panel" submit="提交工单" run={(v) => act(url, v)}>
@@ -374,15 +398,21 @@ export function Account({ tab = "profile" }: { tab?: string }) {
               <option>售后咨询</option>
               <option>活动问题</option>
               <option>建议反馈</option>
+              <option>隐私查阅</option>
+              <option>隐私更正</option>
+              <option>隐私删除</option>
             </select>
             <input name="ref" placeholder="关联单号（选填）" />
             <textarea name="detail" placeholder="请描述问题" required />
           </Form>
         )}
         {tab === "personal" && (
-          <Form cls="row" run={(v) => act(url, { kind: "决定", ...v })}>
-            <input name="body" required placeholder="记录选购决定或原因" />
-          </Form>
+          <>
+            <Purchase />
+            <Form cls="row" run={(v) => act(url, { kind: "决定", ...v })}>
+              <input name="body" required placeholder="记录选购决定或原因" />
+            </Form>
+          </>
         )}
         {tab === "notices" && <button onClick={() => act(url + "/read")}>全部已读</button>}
         {tab === "coupons" && <Link to="offers">前往领券中心</Link>}
@@ -391,7 +421,37 @@ export function Account({ tab = "profile" }: { tab?: string }) {
           <div key={i} className="panel">
             <b>{x.title || x.model || x.kind}</b> {x.state && label(x.state)}
             <p className="prose">{x.body || x.detail}</p>
-            {x.answer && <p>回复 · {x.answer}</p>}
+            {x.answer && <p className="prose">回复 · {x.answer}</p>}
+            {tab === "tickets" && (
+              <div className="row">
+                <button
+                  onClick={() => {
+                    const detail = prompt("修改内容后将重新处理", x.detail);
+                    if (detail) act(url + "/" + x.id, { action: "edit", version: x.version, detail });
+                  }}
+                >
+                  修改
+                </button>
+                {x.state === "ANSWERED" && (
+                  <button
+                    onClick={() => {
+                      const detail = prompt("申诉理由");
+                      if (detail) act(url + "/" + x.id, { action: "appeal", version: x.version, detail });
+                    }}
+                  >
+                    申诉
+                  </button>
+                )}
+                <button
+                  onClick={() =>
+                    confirm("撤回后关联记录和通知将删除。") &&
+                    act(url + "/" + x.id, { action: "withdraw", version: x.version })
+                  }
+                >
+                  撤回工单
+                </button>
+              </div>
+            )}
             {tab === "tracking" && (
               <div className="row">
                 <Link to={"item/" + x.listing_id}>
@@ -457,9 +517,7 @@ export function Account({ tab = "profile" }: { tab?: string }) {
                 <Toggle type={x.kind} id={x.target} label="关注 / 收藏" />
               </div>
             )}
-            {tab === "personal" && (
-              <button onClick={() => act(url, { id: x.id, kind: "remove", action: "remove" })}>删除</button>
-            )}
+            {tab === "personal" && <Saved row={x} />}
           </div>
         ))}
       </div>

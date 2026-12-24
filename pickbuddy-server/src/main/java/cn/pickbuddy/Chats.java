@@ -33,7 +33,7 @@ class Chats {
         .connectTimeout(Duration.ofSeconds(2))
         .build()
     );
-    f.setReadTimeout(Duration.ofSeconds(8));
+    f.setReadTimeout(Duration.ofSeconds(36));
     agent = RestClient.builder()
       .baseUrl(base)
       .requestFactory(f)
@@ -44,8 +44,33 @@ class Chats {
   @PostMapping("/sessions")
   Object create(@RequestBody JsonNode b) {
     String sid = id();
-    db.exec("INSERT INTO chat_session(id,uid,title) VALUES(?,?,'新选购')", sid, uid());
-    return Map.of("session_id", sid, "version", 0);
+    var options = (JsonNode) manage("profiles", null);
+    String ref = options.path("model").asText("");
+    if (ref.equals("system") && !options.path("confirmed").asBoolean()) ref = "";
+    if (b.has("model") && !ref.equals(b.path("model").asText())) {
+      ref = str(b, "model", 180);
+      validateModel(ref, b);
+    }
+    db.exec("INSERT INTO chat_session(id,uid,title,model_ref) VALUES(?,?,'新选购',?)", sid, uid(), ref);
+    return Map.of("session_id", sid, "version", 0, "model_ref", ref, "selection", 0);
+  }
+
+  void validateModel(String ref, JsonNode b) {
+    manage("profiles", obj().put("action", "check").put("model", ref)
+      .put("confirm", b.path("confirm").asBoolean()));
+  }
+
+  @PutMapping("/sessions/{sid}/model-profile")
+  Object chooseModel(@PathVariable String sid, @RequestBody JsonNode b) {
+    String ref = str(b, "model", 180);
+    validateModel(ref, b);
+    check(db.exec("""
+        UPDATE chat_session s LEFT JOIN chat_run r ON s.current_run=r.id
+        SET s.model_ref=?,s.selection=s.selection+1
+        WHERE s.uid=? AND s.id=? AND s.selection=? AND s.version=?
+        AND (r.id IS NULL OR r.state IN ('Failed','Completed','Cancelled'))""",
+        ref,uid(),sid,b.path("selection").asLong(-1),b.path("version").asLong(-1))==1,"请刷新或先停止当前研究");
+    return session(sid);
   }
 
   @GetMapping("/sessions")
@@ -81,6 +106,10 @@ class Chats {
     db.atomic(() -> {
       check(db.exec("DELETE FROM chat_session WHERE id=? AND uid=?", sid, uid()) == 1, "会话不存在");
       db.exec("DELETE FROM run_event WHERE rid IN (SELECT id FROM chat_run WHERE sid=?)", sid);
+      db.exec("DELETE n FROM notice n JOIN ticket t ON n.ref=CONCAT('ticket:',t.id) JOIN chat_run r ON t.rid=r.id WHERE r.sid=? AND n.uid=t.uid",sid);
+      db.exec("DELETE t FROM ticket t JOIN chat_run r ON t.rid=r.id WHERE r.sid=?",sid);
+      db.exec("DELETE p FROM personal p JOIN chat_run r ON p.rid=r.id WHERE r.sid=? AND p.kind NOT IN ('物品','私人笔记')",sid);
+      db.exec("UPDATE personal p JOIN chat_run r ON p.rid=r.id SET p.rid=NULL WHERE r.sid=?",sid);
       db.exec("DELETE FROM chat_run WHERE sid=?", sid);
       db.event("ai.revoke", obj().put("sid", sid).put("uid", uid()));
       return null;
@@ -92,10 +121,33 @@ class Chats {
     session(sid);
     var rows = db.list("SELECT * FROM chat_run WHERE sid=? AND uid=? ORDER BY version", sid, uid());
     for (var row : rows) redact(row);
+    var personal=db.list("""
+      SELECT p.rid,p.kind,p.body,p.decision FROM personal p JOIN chat_run r ON p.rid=r.id
+      WHERE p.uid=? AND r.sid=? AND p.kind IN ('评价','决定') ORDER BY p.id""",uid(),sid);
+    var byId=new HashMap<String,ObjectNode>();
+    for (var row:rows) byId.put(row.path("id").asText(),row);
+    for (var item:personal) {
+      var row=byId.get(item.path("rid").asText());
+      if(row!=null) row.put(item.path("kind").asText(),item.hasNonNull("decision")?item.get("decision").asText():item.get("body").asText());
+    }
     return rows;
   }
 
+  boolean validGrants(JsonNode answer) {
+    var fields=answer.path("grants").fields();
+    while(fields.hasNext()){
+      var entry=fields.next();
+      if(db.num("SELECT COUNT(*) FROM post WHERE id=? AND version=? AND state='PUBLISHED' AND granted=1",
+                entry.getKey(),entry.getValue().asLong())!=1)return false;
+    }
+    return true;
+  }
+
   void redact(ObjectNode row) {
+    if (!validGrants(row.path("answer"))) {
+      row.set("answer", obj().put("text", "引用已撤回，请重新研究"));
+      return;
+    }
     for (var post : row.at("/answer/sources")) {
       if (
         post.has("postId") &&
@@ -114,6 +166,11 @@ class Chats {
   @PostMapping("/sessions/{sid}/messages")
   Object send(@PathVariable String sid, @RequestBody JsonNode b) {
     long user = uid();
+    b.fieldNames().forEachRemaining(k-> require(
+      Set.of("request_id","version","text","kind","target","ignore_memory","listingId","changes","model","selection","article").contains(k)
+      &&(k.equals("article")||b.get(k).isValueNode()),422,"不支持的会话参数"));
+    if(b.hasNonNull("article"))require(b.get("article").size()==2 && b.at("/article/id").isIntegralNumber() &&
+      b.at("/article/version").isIntegralNumber(),422,"笔记参数无效");
     String req = requestKey(str(b, "request_id", 80));
     return db.atomic(() -> {
       var a = db.one("SELECT consent FROM account WHERE id=? AND enabled=1 FOR UPDATE", user);
@@ -161,9 +218,14 @@ class Chats {
             ? old
             : before.path("parent_run").asText(null);
       String rid = id();
+      check(session.path("selection").asLong() == b.path("selection").asLong(0), "模型选择已变化，请刷新");
+      String ref = session.path("model_ref").asText("");
+      check(!ref.isBlank(), "请先确认选购模型");
+      if (b.has("model")) check(ref.equals(b.path("model").asText()), "模型选择已变化，请刷新");
+      if (Set.of("reply","skip").contains(kind)) check(ref.equals(before.path("model_ref").asText()), "请使用原模型继续澄清");
       long next = version + 1;
       db.exec(
-        "INSERT INTO chat_run(id,sid,uid,req,question,version,state,params,parent_run) VALUES(?,?,?,?,?,?,'Pending',?,?)",
+        "INSERT INTO chat_run(id,sid,uid,req,question,version,state,params,parent_run,model_ref) VALUES(?,?,?,?,?,?,'Pending',?,?,?)",
         rid,
         sid,
         user,
@@ -171,7 +233,8 @@ class Chats {
         q,
         next,
         b.toString(),
-        parent
+        parent,
+        ref
       );
       db.exec(
         "UPDATE chat_session SET current_run=?,title=IF(version=0,LEFT(?,32),title),version=? WHERE id=?",
@@ -184,6 +247,13 @@ class Chats {
       db.event("ai.run", obj().put("rid", rid).put("version", next));
       return db.one("SELECT * FROM chat_run WHERE id=?", rid);
     });
+  }
+
+  @GetMapping("/internal/runs/{rid}/cancelled")
+  Object cancelled(@PathVariable String rid) {
+    return db.one("""
+      SELECT r.id FROM chat_run r JOIN account a ON a.id=r.uid
+      WHERE r.id=? AND r.state='Cancelled' AND a.enabled=1 AND a.consent=1""", rid);
   }
 
   @GetMapping("/internal/runs/{rid}/context")
@@ -287,6 +357,10 @@ class Chats {
       state = str(payload, "state", 24);
     if (!state.matches("Running|Completed|Failed|WaitingUser")) throw new IllegalArgumentException();
     String label = str(payload, "label", 140);
+    if(!validGrants(payload.path("answer"))){
+      state="Failed";
+      ((ObjectNode)payload).set("answer",obj().put("text","引用已撤回，请重新研究"));
+    }
     if (
       db.exec(
         """
@@ -351,6 +425,114 @@ class Chats {
   }
 
   @RequestMapping(
+    value = {"/api/admin/agent-configs/**", "/api/admin/agent-trials/**", "/api/admin/rag/**", "/api/admin/bad-cases"},
+    method = {RequestMethod.GET, RequestMethod.POST}
+  )
+  JsonNode lab(jakarta.servlet.http.HttpServletRequest request, @RequestBody(required=false) JsonNode body){
+    require(Access.admin(),403,"无评测管理权限");
+    String path=request.getRequestURI();
+    require(path.matches("/api/admin/(agent-configs|agent-trials|bad-cases|rag)(/[a-zA-Z0-9_-]+)*"),404,"路径无效");
+    boolean write=request.getMethod().equals("POST");
+    String uri="/internal/lab"+path+("true".equals(request.getParameter("gold80"))?"?gold80=true":"");
+    try{
+      var call=agent.method(write?org.springframework.http.HttpMethod.POST:org.springframework.http.HttpMethod.GET)
+        .uri(uri).header("X-PB-Admin",String.valueOf(uid()));
+      if(write)call.body(body==null?obj():body);
+      var result=call.retrieve().body(JsonNode.class);
+      if(write)db.audit(uid(),"ai.lab",path.substring(0,Math.min(64,path.length())),"提交");
+      return result;
+    }catch(org.springframework.web.client.HttpClientErrorException e){
+      JsonNode error=e.getResponseBodyAs(JsonNode.class);
+      String detail=error==null?"":error.path("detail").asText("");
+      throw new Problem(e.getStatusCode().value(),detail.isBlank()||detail.length()>120?"请核对参数、权限或模型配置":detail);
+    }catch(org.springframework.web.client.RestClientException e){
+      throw new Problem(503,"评测服务暂不可用");
+    }
+  }
+
+  @GetMapping("/api/admin/runs")
+  Object runs(@RequestParam Map<String,String> filters) {
+    ObjectNode cmd = obj().put("action", "overview");
+    for (String key : List.of("days", "ref", "page", "role", "code", "state", "tool")) {
+      if (filters.containsKey(key)) cmd.put(key, filters.get(key));
+    }
+    cmd.put("errors", Boolean.parseBoolean(filters.get("errors")));
+    return manage("runs", cmd);
+  }
+
+  @GetMapping("/api/admin/runs/{rid}")
+  Object trace(@PathVariable String rid) {
+    return manage("runs", obj().put("action", "detail").put("rid", rid));
+  }
+
+  @GetMapping("/api/admin/runs/{rid}/events")
+  Object traceEvents(
+    @PathVariable String rid,
+    @RequestParam(defaultValue = "0") int after,
+    @RequestParam(defaultValue = "100") int limit
+  ) {
+    return manage("runs", obj().put("action", "events").put("rid", rid)
+      .put("after", after).put("limit", limit));
+  }
+
+  @GetMapping("/api/admin/runs/{rid}/replay")
+  Object tracePacket(@PathVariable String rid) {
+    return manage("runs", obj().put("action", "packet").put("rid", rid));
+  }
+
+  @GetMapping("/api/admin/research")
+  Object research(
+    @RequestParam(defaultValue = "") String ref,
+    @RequestParam(defaultValue = "") String state,
+    @RequestParam(defaultValue = "0") int page,
+    @RequestParam(defaultValue = "0") int days
+  ) {
+    require(ref.length() <= 32 && page >= 0 && page <= 1000000 &&
+      Set.of(0, 1, 7, 30).contains(days), 422, "筛选条件无效");
+    String scope = """
+      FROM chat_session s LEFT JOIN chat_run r ON r.sid=s.id
+      WHERE (?='' OR s.id=? OR r.id=?)
+        AND (?='' OR COALESCE(r.state,'Empty')=?)
+        AND (?=0 OR COALESCE(r.created_at,s.changed_at)>=DATE_SUB(NOW(),INTERVAL ? DAY))
+      """;
+    Object[] args = { ref, ref, ref, state, state, days, days };
+    var counts = db.one(
+      "SELECT COUNT(DISTINCT s.id) sessions,COUNT(r.id) runs,COUNT(*) n " + scope, args
+    );
+    var rows = db.list(
+      """
+      SELECT s.id sid,r.id rid,r.version,COALESCE(r.state,'Empty') state,
+        COALESCE(r.created_at,s.changed_at) stamp
+      """ + scope + " ORDER BY stamp DESC,s.id DESC,r.version DESC LIMIT 25 OFFSET " + page * 25,
+      args
+    );
+    return Map.of("counts", counts, "rows", rows);
+  }
+
+  @GetMapping("/api/admin/research/{rid}")
+  Object inspect(@PathVariable String rid) {
+    var row = db.one("SELECT id,sid,state,answer FROM chat_run WHERE id=?", rid);
+    redact(row);
+    var answer = row.path("answer");
+    var offers = obj().putArray("products");
+    for (var product : answer.path("products")) {
+      offers.addObject().put("id", product.path("id").asLong())
+        .put("version", product.path("version").asLong())
+        .put("total", product.path("total").asLong());
+    }
+    var sources = obj().putArray("sources");
+    for (var source : answer.path("sources")) {
+      sources.addObject().put("id", source.path("postId").asLong())
+        .put("version", source.path("version").asLong());
+    }
+    return Map.of(
+      "products", offers, "sources", sources,
+      "events", db.list("SELECT seq,state,label FROM run_event WHERE rid=? ORDER BY seq", rid),
+      "steps", manage("runs", obj().put("action", "inspect").put("rid", rid))
+    );
+  }
+
+  @RequestMapping(
     value = "/api/ai/{module:memory|knowledge|runs|evaluation|config|profiles|cases}",
     method = { RequestMethod.GET, RequestMethod.POST }
   )
@@ -361,7 +543,7 @@ class Chats {
     if (
       body != null &&
       Set.of("memory", "profiles").contains(module) &&
-      !Set.of("remove", "clear", "disable").contains(body.path("action").asText())
+      !Set.of("remove", "clear", "disable", "delete").contains(body.path("action").asText())
     ) require(
       db.num("SELECT COUNT(*) FROM account WHERE id=? AND consent=1", user) == 1,
       403,
@@ -394,7 +576,8 @@ class Chats {
         .body(input)
         .retrieve()
         .body(JsonNode.class);
-      if (body != null && admin && !Set.of("memory", "profiles").contains(module)) db.audit(
+      if (body != null && admin && !Set.of("memory", "profiles").contains(module) &&
+          !(module.equals("runs") && Set.of("inspect", "overview", "detail", "events", "packet").contains(body.path("action").asText()))) db.audit(
         user,
         "ai." + module,
         body.path("id").asText(""),
@@ -405,7 +588,9 @@ class Chats {
       );
       return result;
     } catch (org.springframework.web.client.HttpClientErrorException e) {
-      throw new Problem(e.getStatusCode().value(), "操作无效");
+      JsonNode error = e.getResponseBodyAs(JsonNode.class);
+      String detail = error == null ? "" : error.path("detail").asText("");
+      throw new Problem(e.getStatusCode().value(), detail.isBlank() || detail.length()>120 ? "操作无效" : detail);
     } catch (org.springframework.web.client.RestClientException e) {
       throw new Problem(503, "智能服务暂不可用");
     }

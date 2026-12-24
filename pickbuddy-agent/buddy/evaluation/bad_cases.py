@@ -136,7 +136,12 @@ def change(body: Change, session: auth.Admin):
     with db.engine.begin() as c:
         auth.validate(c, session, writing=True)
         if body.action == "trace":
-            run = db.row(c, "SELECT state FROM runs WHERE id=:id", id=body.key)
+            sql = (
+                "SELECT state FROM trace WHERE rid=:id"
+                if isinstance(session, auth.GatewayAdmin)
+                else "SELECT state FROM runs WHERE id=:id"
+            )
+            run = db.row(c, sql, id=body.key)
             operations.check(run.state in db.TERMINAL)
             key = collect(c, "trace", actor, body.key)
         elif body.action == "trial":

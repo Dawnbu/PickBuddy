@@ -1,5 +1,5 @@
 import { useContext, useState, useEffect } from "react";
-import { Access, api } from "./admin";
+import { Access, api,labHome,labParams } from "./evaluationAccess";
 import { tools } from "./toolHealth";
 
 type Step = {
@@ -46,7 +46,7 @@ const blank: Step = {
   budget: null,
   tools: [],
 };
-const home = "/admin/evaluations?tab=";
+const home = labHome+"?tab=";
 const endpoint = "/bad-cases";
 
 export function Collect({ id, sample }: { id: string; sample?: string }) {
@@ -309,7 +309,7 @@ export default function BadCases() {
     [error, warn] = useState(""),
     [filter, choose] = useState(""),
     [focus, pick] = useState(
-      new URLSearchParams(location.search).get("case") || "",
+      labParams().get("case") || "",
     );
   async function load() {
     set(await api<Cases>(endpoint));
@@ -360,7 +360,7 @@ export default function BadCases() {
               <b>{item.category || sources[item.kind]}</b>　
               {item.id.slice(0, 7)}　{states[item.state]}
             </span>
-            {item.rid && <a href={"/admin/runs/" + item.rid}>来源 Trace ↗</a>}
+            {item.rid && <a href={labHome.startsWith("#")?"#admin/runs?rid="+item.rid:"/admin/runs/" + item.rid}>来源 Trace ↗</a>}
             {item.trial_source && (
               <a
                 href={home + "agent&report=" + item.trial_source.split(":")[0]}

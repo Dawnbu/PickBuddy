@@ -1,7 +1,7 @@
-from pathlib import Path
 import os
 import secrets
 import uuid
+from pathlib import Path
 
 import httpx
 import psycopg
@@ -36,6 +36,7 @@ def setup():
           channel text, eid text, topic text, payload jsonb,digest text, state text default 'ready',
           due timestamptz default now(),lease text,attempt int default 0,reason text,created timestamptz default now(),
           primary key(channel,eid));
+        ALTER TABLE inbox ADD COLUMN IF NOT EXISTS resumed boolean DEFAULT false;
         CREATE INDEX IF NOT EXISTS pending ON inbox(channel,state,due);
         CREATE TABLE IF NOT EXISTS outgoing(
           id bigserial primary key,eid text unique,topic text,payload jsonb,sent boolean default false,
@@ -43,11 +44,29 @@ def setup():
         CREATE TABLE IF NOT EXISTS article(
           id bigint primary key,version bigint,category text,title text,body text,model text,state text,indexed boolean default false);
         CREATE TABLE IF NOT EXISTS trace(rid text primary key,uid bigint,sid text,steps jsonb,state text,created timestamptz default now());
+        ALTER TABLE trace ADD COLUMN IF NOT EXISTS metrics jsonb;
+        CREATE INDEX IF NOT EXISTS trace_created ON trace(created DESC);
+        CREATE TABLE IF NOT EXISTS trace_aux(
+          id bigserial PRIMARY KEY,rid text NOT NULL,entry jsonb NOT NULL);
+        CREATE INDEX IF NOT EXISTS trace_aux_run ON trace_aux(rid);
         CREATE TABLE IF NOT EXISTS preference(id bigserial primary key,uid bigint,body text,sid text,unique(uid,body));
+        CREATE TABLE IF NOT EXISTS personal_model(
+          id text PRIMARY KEY,uid bigint NOT NULL,name text NOT NULL,base text NOT NULL,model text NOT NULL,
+          secret bytea NOT NULL,version int NOT NULL DEFAULT 1,tested text NOT NULL DEFAULT '');
+        CREATE INDEX IF NOT EXISTS personal_owner ON personal_model(uid);
+        CREATE TABLE IF NOT EXISTS market_passage(
+            id bigserial PRIMARY KEY,article bigint,version bigint,a int,b int,i int,j int,indexed boolean default false,
+            UNIQUE(article,version,i));
+        CREATE TABLE IF NOT EXISTS agent_checkpoint(
+          rid text PRIMARY KEY,uid bigint,sid text, selection text,epoch bigint, snapshot jsonb,created timestamptz DEFAULT now());
         CREATE TABLE IF NOT EXISTS settings(uid bigint primary key,options jsonb);
         CREATE TABLE IF NOT EXISTS evaluation(id bigserial primary key,query text,expected text,result jsonb,created timestamptz default now());
         """)
         c.execute(Path(__file__).with_name("memory.sql").read_text(encoding="utf-8"))
+        c.execute(Path(__file__).with_name("lab.sql").read_text(encoding="utf-8"))
+    from . import lab
+
+    lab.bind()
 
 
 def event(c, topic, data):

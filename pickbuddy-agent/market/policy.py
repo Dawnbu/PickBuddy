@@ -1,4 +1,4 @@
-"""Local-only inference for ranking. Price, availability and citations always come from tools."""
+"""Authorized memory processing and offline trace validation."""
 
 import json
 import os
@@ -12,37 +12,62 @@ def local_headers():
     return {"Authorization": "Bearer " + token} if token else {}
 
 
-def local_json(model, system, data, tokens=350):
-    """Only explicitly selected, local models may see private excerpts."""
-    if model not in models()[1:]:
+def local_json(model, system, data, tokens=350, *, measured=None, summary=False):
+    """Memory never inherits a personal API key."""
+    from buddy.agent.config import tariff
+    from buddy.agent.harness import usage
+    from buddy.llm import client as llm
+
+    if model != "system" and model not in models()[1:]:
         return {}
+    target = None
+    if model == "system" and summary and os.getenv("SUMMARY_MODEL_ID"):
+        target = {"provider": "default", "model": os.environ["SUMMARY_MODEL_ID"]}
+    name = (
+        (target["model"] if target else os.getenv("MODEL_ID"))
+        if model == "system"
+        else model
+    )
+    prices = (
+        tariff("SUMMARY" if name != os.getenv("MODEL_ID") else "MODEL")
+        if model == "system"
+        else {}
+    )
+    counters = measured if measured is not None else {}
+    counters["model"] = name
     try:
-        port = int(os.getenv("PB_MODEL_PORT", "11434"))
-        with httpx.Client(trust_env=False, timeout=15) as client:
-            result = (
-                client.post(
-                    f"http://127.0.0.1:{port}/v1/chat/completions",
-                    headers=local_headers(),
-                    json={
-                        "response_format": {"type": "json_object"},
-                        "model": model,
-                        "temperature": 0,
-                        "max_tokens": tokens,
-                        "messages": [
-                            {"role": "system", "content": system},
-                            {
-                                "role": "user",
-                                "content": json.dumps(data, ensure_ascii=False),
-                            },
-                        ],
-                    },
+        if model == "system":
+            import asyncio
+
+            result = asyncio.run(llm.complete(system, data, target=target))
+        else:
+            port = int(os.getenv("PB_MODEL_PORT", "11434"))
+            base = f"http://127.0.0.1:{port}/v1"
+            payload = llm.payload(model, base, system, data)
+            payload.update(temperature=0, max_tokens=tokens)
+            with httpx.Client(trust_env=False, timeout=15) as client:
+                res = client.post(
+                    base + "/chat/completions", headers=local_headers(), json=payload
                 )
-                .raise_for_status()
-                .json()
-            )
-        value = json.loads(result["choices"][0]["message"]["content"])
-        return value if isinstance(value, dict) else {}
-    except (ValueError, TypeError, KeyError, IndexError, httpx.HTTPError):
+                res.raise_for_status()
+                result = llm.parse(res.json())
+        counters.update(usage.measure(result, system, data, prices))
+        value = json.loads(result[0])
+        if not isinstance(value, dict):
+            raise ValueError
+        return value
+    except (
+        ValueError,
+        KeyError,
+        TypeError,
+        IndexError,
+        httpx.HTTPError,
+        ConnectionError,
+        llm.ModelUnavailable,
+    ) as exc:
+        if hasattr(exc, "counters"):
+            counters.update(usage.measure((None, *exc.counters), "", "", prices))
+        counters["code"] = getattr(exc, "code", "MODEL_UNAVAILABLE")
         return {}
 
 
@@ -131,6 +156,14 @@ def replay(steps):
         tools.append(
             dict(tool=name, role=step["role"], results=len(step.get("ids", [])))
         )
+    from buddy.agent.harness.replay import replay as verify
+
+    events = [{"seq": i, **e} for i, e in enumerate(steps, 1)]
+    checks = verify(dict(format="pickbuddy.trace.v1", events=events, seq=len(events)))
     return dict(
-        tools=tools, denied=denied, passed=bool(tools) and not denied, mode="trace-only"
+        tools=tools,
+        denied=denied,
+        checks=checks,
+        passed=bool(tools) and not denied and all(x["match"] for x in checks),
+        mode="trace-only",
     )

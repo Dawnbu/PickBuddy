@@ -1,16 +1,23 @@
 """The existing Coordinator/child-task runtime with five read-only market tools."""
 
-import json
 import re
+import time
+
+from psycopg.types.json import Jsonb
 
 from buddy.agent.config import defaults
+from buddy.agent.harness import usage
+from buddy.agent.harness.guard import Gate, Policy
 from buddy.agent.runtime import Runtime
 from buddy.agent.transient import Transient
 from buddy.shopping.tools import PRODUCT, REVIEW, ROOT, permissions
 
-from .criteria import budget, category as category, specs, topic
+from . import models, planning, preferences, tracing
+from .criteria import budget, specs, topic
+from .criteria import category as category
 from .memory import Conversation, history
-from .policy import memory_candidate as memory_candidate, rerank
+from .policy import memory_candidate as memory_candidate
+from .policy import rerank as rerank
 from .search import recall, tokens
 from .storage import connect, event, java, read_post
 
@@ -26,6 +33,7 @@ class Market:
         self.q = request["question"]
         self.uid = request["uid"]
         self.ref = int(request["params"].get("listingId") or 0)
+        self.article = request["params"].get("article")
         self.names = []
         self.cat, self.sub, self.term = "", "", ""
         self.cap = budget(self.q)
@@ -34,8 +42,9 @@ class Market:
         self.brand = ""
         self.preference = preference
         self.products = []
-        self.engine = "local-rules"
-        self.usage = {}
+        self.engine = request.get("model_ref", "")
+        self.candidates, self.hits, self.visited = [], [], []
+        self.grants = {}
         self.only_knowledge = bool(
             re.search("只看知识|只查资料|只看文章|不推荐商品|只研究知识", self.q)
         )
@@ -108,67 +117,31 @@ class Market:
         )
 
     def outside_catalog(self, r):
-        return False
+        return self.external
 
     def requires_search(self, r):
-        return False
+        return bool(self.ref or self.models or self.only_knowledge)
 
     def missing_jobs(self, r, n):
         return {}
 
     def delegate(self, r, a):
-        return a.jobs
+        return planning.delegate(self, a)
 
     def instruction(self, role, r):
-        return role
+        return planning.instruction(role)
 
     def context(self, r, t):
-        return {
-            "role": t["role"],
-            "已执行": t["observations"],
-            "calls": len(t.get("calls", [])),
-            "batch": r["batches"],
-        }
+        return planning.context(self, r, t)
 
     def tool_args(self, r, t, tool, args):
-        return {"category": self.cat}
+        return planning.arguments(self, tool, args)
 
     def decision_hint(self, r, d):
-        return None
+        return (r.get("result") or {}).get("decisionHint")
 
-    async def decide(self, instructions, context):
-        role = context["role"]
-        actions = {
-            PRODUCT: ["search_products", "get_product_detail", "calculate_offers"],
-            REVIEW: ["search_reviews", "get_review_detail"],
-        }
-        answer = dict(action="FINISH", text="已核对站内记录")
-        if role == ROOT and not context["batch"]:
-            if self.external:
-                answer["text"] = (
-                    "当前仅使用站内资料，无法访问外部链接或检索外站。请提供站内商品或品类。"
-                )
-            elif self.clarify:
-                answer = dict(
-                    action="ASK_USER",
-                    text="想看哪一类商品？可以补充预算和使用场景，例如“800 元以内的通勤耳机”。",
-                )
-            elif self.only_knowledge:
-                answer = dict(action="DELEGATE", jobs={REVIEW: "仅查询站内授权资料"})
-            else:
-                answer = dict(
-                    action="DELEGATE",
-                    jobs={
-                        PRODUCT: "核对在售规格和个人到手价",
-                        REVIEW: "核对授权内容和使用建议",
-                    },
-                )
-        elif role != ROOT and context["calls"] < len(actions[role]):
-            answer = dict(action="CALL_TOOL", tool=actions[role][context["calls"]])
-        return json.dumps(answer, ensure_ascii=False), 0
-
-    def choose(self, rows):
-        q = self.q.lower()
+    def choose(self, rows, query=""):
+        q = (self.q + " " + query).lower()
         keywords = tokens(q + " " + self.preference)
 
         def score(p):
@@ -217,148 +190,312 @@ class Market:
                 continue
             if self.models and p["model"] not in self.models:
                 continue
-            best.setdefault((p["brand"], p["model"]), p)
+            identity = (p["brand"], p["model"])
+            if self.models or re.search("不同门店|不同店铺|同款|比价", self.q):
+                identity += (p["spec"], p["shop_name"])
+            best.setdefault(identity, p)
         return list(best.values())[:3]
 
     def execute(self, tool, args, r):
+        query = args["query"]
+
+        def include(p):
+            return not args["ids"] or str(p["id"]) in args["ids"]
+
         if tool == "search_products":
-            self.candidates = self.choose(
-                catalog(category=self.cat, listingId=self.ref, uid=self.uid)
+            return self.choose(
+                catalog(category=args["category"], listingId=self.ref, uid=self.uid),
+                query,
             )
-            return self.candidates
-        if tool == "get_product_detail":
-            return [
-                p
-                for product in self.candidates
-                for p in catalog(listingId=product["id"], uid=self.uid)
-            ]
-        if tool == "calculate_offers":
-            self.products = self.choose(
+        if tool in ("get_product_detail", "calculate_offers"):
+            return self.choose(
                 [
                     p
-                    for product in self.candidates
-                    for p in catalog(listingId=product["id"], uid=self.uid)
-                ]
+                    for candidate in self.candidates
+                    if include(candidate)
+                    for p in catalog(listingId=candidate["id"], uid=self.uid)
+                ],
+                query,
             )
-            self.products, self.usage = rerank(self.engine, self.q, self.products)
-            return self.products
         if tool == "search_reviews":
-            self.hits = recall(self.q + " " + self.sub, self.cat)
-            if self.sub:
-                focused = [p for p in self.hits if self.sub in p["title"]]
-                if focused:
-                    self.hits = focused
-            return self.hits
+            hits = recall(" ".join([self.q, self.sub, query]), args["category"])
+            hits = [p for p in hits if self.sub in p["title"]] or hits
+            if self.article:
+                from .search import referenced
+
+                post = referenced(self.article, query)
+                if post:
+                    hits = [post] + [x for x in hits if x["id"] != post["id"]]
+            return hits
         if tool == "get_review_detail":
-            self.sources = [
-                p for p in self.hits if read_post(p["postId"], p["version"])
+            return [
+                p
+                for p in self.hits
+                if include(p) and read_post(p["postId"], p["version"])
             ]
-            return self.sources
         raise PermissionError()
 
     def observe(self, r, t, items, info):
-        t["observations"].append(dict(result=items, args=info["args"]))
-        r["evidence"].update({str(row["id"]): row for row in items})
+        tool = info["tool"]
+        self.visited.append(tool)
+        for item in items:
+            if "postId" in item:
+                self.grants[str(item["postId"])] = item["version"]
+        attr = {
+            "search_products": "candidates",
+            "calculate_offers": "products",
+            "search_reviews": "hits",
+            "get_review_detail": "sources",
+        }.get(tool)
+        if attr:
+            setattr(self, attr, items)
+        rows = [planning.brief(x) for x in items]
+        t["observations"].append(dict(tool=tool, result=rows, args=info["args"]))
+        r["evidence"].update({str(row["id"]): row for row in rows})
 
     def finish(self, r, a):
-        if self.external:
-            return dict(text=a.text)
-        notes = []
-        if self.only_knowledge:
-            return dict(
-                text="\n\n".join(
-                    f"[{i + 1}] " + p["excerpt"] for i, p in enumerate(self.sources)
-                )
-                or "暂时没有可核验的站内文章。",
-                sources=self.sources,
-                engine="仅知识检索",
-            )
-        if self.products:
-            top = self.products[0]
-            notes.append(
-                f"优先看 {top['brand']} {top['model']}（{top['spec']}）。{top['shop_name']} 含运费 ¥{top['total'] / 100:g}，适合{top['description'].split('。')[0]}。"
-            )
-            if top["discount"]:
-                notes.append(f"已计入券包中可用的单张优惠 ¥{top['discount'] / 100:g}。")
-            if len(self.products) > 1:
-                p = self.products[1]
-                diff = p["total"] - top["total"]
-                notes.append(
-                    f"另一个选择是 {p['model']}，{p['description'].split('。')[0]}，比首选"
-                    + (
-                        f"贵 ¥{diff / 100:g}"
-                        if diff > 0
-                        else f"省 ¥{-diff / 100:g}"
-                        if diff
-                        else "同价"
-                    )
-                    + "。"
-                )
-            if self.sources:
-                text = self.sources[0]["excerpt"].split("\n\n")
-                notes.append("选购建议 [1]  " + text[min(len(text) - 1, 1)])
-            else:
-                notes.append("当前没有可核验的授权文章，无法据此判断使用口碑。")
-            notes.append(
-                "仅比较站内在售商品，最终库存、运费和可用优惠以确认订单页为准。"
-            )
+        return planning.finish(self, r, a)
+
+
+GATES = {name: Gate(Policy.load()) for tools in permissions.values() for name in tools}
+SAVED = (
+    "grants",
+    "cat",
+    "sub",
+    "cap",
+    "brand",
+    "preference",
+    "products",
+    "sources",
+    "hits",
+    "candidates",
+    "visited",
+)
+
+
+def evidence_pointers(value):
+    if isinstance(value, list):
+        return [evidence_pointers(v) for v in value]
+    if not isinstance(value, dict):
+        return value
+    if "excerpt" in value and str(value.get("id", "")).startswith("post-"):
+        return {
+            **{k: v for k, v in value.items() if k != "excerpt"},
+            "excerpt_length": len(value["excerpt"]),
+        }
+    return {k: evidence_pointers(v) for k, v in value.items()}
+
+
+def hydrate_pointers(value, articles):
+    if isinstance(value, list):
+        for v in value:
+            hydrate_pointers(v, articles)
+    elif isinstance(value, dict):
+        if "excerpt_length" in value and str(value.get("id", "")).startswith("post-"):
+            start = value["offset"]
+            value["excerpt"] = articles[value["id"]]["body"][
+                start : start + value.pop("excerpt_length")
+            ]
         else:
-            notes.append("没有找到符合条件的在售商品，建议调整预算或更换规格。")
-        return dict(
-            text="\n\n".join(notes),
-            products=self.products,
-            sources=self.sources,
-            category=self.cat,
-            budget=self.cap,
-            usedMemory=bool(self.preference),
-            gaps=r["gaps"],
-            engine="站内规则与检索"
-            if not self.usage or self.usage.get("degraded")
-            else self.engine,
-            usage=self.usage,
+            for v in value.values():
+                hydrate_pointers(v, articles)
+
+
+class RunStore(Transient):
+    def __init__(self, b, market, config):
+        self.market = market
+        self.b = b
+        super().__init__(
+            b["rid"], market.q, ROOT, config, self.guard, lambda label: None
         )
 
+    def guard(self):
+        if self.state["state"] == "Failed":
+            raise PermissionError()
+        java.get(f"runs/{self.b['rid']}/context").raise_for_status()
+        with connect() as c:
+            if preferences.clock(c, self.market.uid) != self.market.memory.epoch:
+                raise PermissionError()
+        if any(
+            not read_post(pid, version) for pid, version in self.market.grants.items()
+        ):
+            raise PermissionError()
 
-async def research(b):
+    def update(self, rid, kind, label, *args, **details):
+        r = super().update(rid, kind, label, *args, **details)
+        m = self.market
+        if kind == "tool_start":
+            step = self.trace[-1]
+            tracing.tool_context.set(
+                (rid, {k: step[k] for k in ("task", "operation_id", "attempt", "seq")})
+            )
+        snapshot = dict(
+            saved=time.time(),
+            run=r,
+            trace=self.trace,
+            market={k: getattr(m, k) for k in SAVED},
+            avoid=list(m.memory.avoid),
+            no_in_ear=m.memory.no_in_ear,
+            forget=m.memory.forget,
+        )
+        with connect() as c:
+            if preferences.clock(c, m.uid, True) != m.memory.epoch:
+                raise PermissionError()
+            c.execute(
+                """INSERT INTO agent_checkpoint(rid,uid,sid,selection,epoch,snapshot)
+                VALUES(%s,%s,%s,%s,%s,%s) ON CONFLICT(rid) DO UPDATE SET snapshot=excluded.snapshot""",
+                (
+                    rid,
+                    m.uid,
+                    m.memory.request["sid"],
+                    m.engine,
+                    m.memory.epoch,
+                    Jsonb(evidence_pointers(snapshot)),
+                ),
+            )
+            if (
+                kind
+                in (
+                    "start",
+                    "model_start",
+                    "tool_start",
+                    "join",
+                    "recovery",
+                    "memory_start",
+                )
+                and r["state"] != "Completed"
+            ):
+                role = self.trace[-1]["role"]
+                event(
+                    c,
+                    "run.progress",
+                    dict(**self.b, label=role + " · " + label, state="Running"),
+                )
+        return r
+
+    def resume(self, cp):
+        m = self.market
+        if not cp or cp["epoch"] != m.memory.epoch or cp["selection"] != m.engine:
+            self.stop(
+                self.b["rid"], "Failed", "上次调用中断，请重新提交。", code="STALE"
+            )
+            return
+        x = cp["snapshot"]
+        articles = {
+            f"post-{pid}": read_post(pid, v) for pid, v in x["market"]["grants"].items()
+        }
+        if not all(articles.values()):
+            self.stop(
+                self.b["rid"], "Failed", "引用已撤回，请重新研究", code="SOURCE_REVOKED"
+            )
+            return
+        hydrate_pointers(x, articles)
+        self.state = x["run"]
+        self.state["elapsed"] += max(0, x["saved"] - self.state["clock"])
+        self.state["clock"] = time.time()
+        self.trace = x["trace"]
+        for key in SAVED:
+            setattr(m, key, x["market"][key])
+        m.memory.avoid = set(x["avoid"])
+        m.memory.no_in_ear = x["no_in_ear"]
+        m.memory.forget = x["forget"]
+        if any(t.get("inflight") for t in self.state["tasks"].values()):
+            self.stop(
+                self.b["rid"],
+                "Failed",
+                "模型调用中断，请核对费用后再重试。",
+                code="BILLING_UNCERTAIN",
+            )
+
+
+def active(c):
+    row = c.execute(
+        """SELECT version,settings FROM agent_active a JOIN agent_configs b ON a.config=b.id"""
+    ).fetchone()
+    config = row["settings"] if row else defaults()
+    if not row or row["version"] == 1:
+        config = defaults()
+        override = c.execute("SELECT options FROM settings WHERE uid=0").fetchone()
+        if override:
+            config["limits"]["tools"] = min(
+                config["limits"]["tools"], override["options"]["tools"]
+            )
+    return dict(id=row["version"] if row else 1, config=config)
+
+
+async def research(b, interrupted=False):
     rid = b["rid"]
     response = java.get(f"runs/{rid}/context")
     if response.status_code == 404:
         return None
     r = response.raise_for_status().json()
+    ref = r.get("model_ref", "")
     with connect() as c:
-        event(
-            c,
-            "run.progress",
-            dict(**b, label="正在核对站内报价与授权资料", state="Running"),
-        )
-        settings = c.execute(
-            "SELECT options FROM settings WHERE uid=%s", (r["uid"],)
-        ).fetchone()
-        policy = c.execute("SELECT options FROM settings WHERE uid=0").fetchone()
-        options = (settings or {}).get("options", {})
+        choices = models.choices(c, r["uid"])
+        options = dict(models.options(c, r["uid"]), model=ref)
         epoch, old = history(c, r, options)
+        version = active(c)
+        cp = c.execute(
+            "SELECT * FROM agent_checkpoint WHERE rid=%s AND uid=%s AND sid=%s",
+            (rid, r["uid"], r["sid"]),
+        ).fetchone()
     market = Market(r, "")
-    market.engine = options.get("model", "local-rules")
+    market.display_model = choices["labels"].get(ref, "未配置")
     market.memory = Conversation(market, r, options, epoch, old)
+    config = version["config"]
+    if ref != "system":
+        for role in config["roles"].values():
+            role.update(
+                model="personal" if ref.startswith("personal:") else ref,
+                input_price=None,
+                output_price=None,
+                cached_price=None,
+            )
+    store = RunStore(b, market, config)
+    store.state.update(
+        personal=ref.startswith("personal:"),
+        model_target="local" if ref != "system" else "system",
+        revision=version["id"],
+        skipped=r["params"].get("kind") == "skip",
+    )
+    if ref not in choices["models"]:
+        store.stop(
+            rid, "Failed", "模型尚未配置或已失效，请重新选择。", code="MODEL_CONFIG"
+        )
+    elif cp or interrupted:
+        store.resume(cp)
+    else:
+        market.memory.attach(store.state)
 
-    def check():
-        java.get(f"runs/{rid}/context").raise_for_status()
+    async def decide(instructions, context):
+        return await models.complete(
+            ref,
+            instructions,
+            context,
+            uid=market.uid,
+            guard=store.guard,
+            target=store.state["agent"]["roles"][context["role"]],
+        )
 
-    config = defaults()
-    if policy:
-        config["limits"]["tools"] = policy["options"].get("tools", 8)
-    store = Transient(rid, r["question"], ROOT, config, check, lambda label: None)
-    market.memory.attach(store.state)
-    await Runtime(market, market.decide, store=store).run(rid)
+    await Runtime(market, decide, store=store, gates=GATES).run(rid)
     state = store.state
+    if state["state"] == "Completed" and any(
+        not read_post(pid, version) for pid, version in market.grants.items()
+    ):
+        state["result"] = None
+        store.stop(rid, "Failed", "引用已撤回，请重新研究", code="SOURCE_REVOKED")
     answer = state["result"] or dict(
-        text=state.get("question") or "站内资料暂不可用，请重试。"
+        text=state.get("question") or (state["gaps"] or ["研究未完成，请重试。"])[-1]
     )
     answer.update(
+        grants=market.grants,
+        engine=market.display_model,
+        revision=state["revision"],
         memoryAction=market.memory.command in ("save", "forget"),
         usedMemory=bool(state.get("memory_refs")),
         memoryCount=len(state.get("memory_refs", {})),
         recentTurns=len(state.get("recent", [])),
         hasSummary=bool(state.get("summary")),
+        **usage.details(state),
     )
     return r, state["state"], answer, store.trace, market.memory, state

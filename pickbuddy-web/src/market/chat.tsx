@@ -1,3 +1,5 @@
+import { DecisionActions } from "./decisions";
+import { approveModel, ModelList } from "./models";
 import { useState, useEffect, useRef } from "react";
 import { Sparkles, Plus } from "lucide-react";
 import {
@@ -21,11 +23,16 @@ export function Chat({ id, params }: { id: string; params: URLSearchParams }) {
   const me = useMe(),
     [q, filter] = useState(""),
     [skip, ignore] = useState(false);
-  const options = useData<Row>(me.consent && !id ? "/api/ai/profiles" : "", {});
+  const options = useData<Row>(me.consent ? "/api/ai/profiles" : "", {});
   const sessions = useData("/sessions?q=" + encodeURIComponent(q));
   const path = id ? "/sessions/" + id : "";
   const rows = useData(path ? path + "/messages" : "");
   const session = useData<Row>(path, {});
+  const [selected, pick] = useState("");
+  const model = id
+    ? session.model_ref
+    : selected ||
+      (options.confirmed || options.model !== "system" ? options.model : "");
   const last = rows.at(-1),
     running = last && ["Running", "Pending"].includes(last.state);
   const sent = useRef(false);
@@ -44,26 +51,42 @@ export function Chat({ id, params }: { id: string; params: URLSearchParams }) {
     };
   }, [running, last?.id]);
   async function send(v: string, kind = "message") {
-    const sid = id || (await api("/sessions", {})).session_id;
+    if (!options.labels?.[model]) {
+      throw new Error("请先选择可用模型，或在个人中心添加 API Key");
+    }
+    const sid =
+      id || (await api("/sessions", { model, confirm: true })).session_id;
     await api("/sessions/" + sid + "/messages", {
       request_id: key(),
+      model,
+      selection: session.selection ?? 0,
       kind,
       text: v,
       version: session.version ?? last?.version ?? 0,
       target: session.current_run || last?.id,
       ignore_memory: skip,
-      listingId: Number(params.get("item")) || (kind === "regenerate" ? last?.params?.listingId : 0),
+      article: params.get("article")
+        ? {
+            id: Number(params.get("article")),
+            version: Number(params.get("edition")),
+          }
+        : ["reply", "skip", "regenerate"].includes(kind)
+          ? last?.params?.article
+          : undefined,
+      listingId:
+        Number(params.get("item")) ||
+        (kind === "regenerate" ? last?.params?.listingId : 0),
     });
     ignore(false);
     go("ask/" + sid);
     refresh();
   }
   useEffect(() => {
-    if (!sent.current && text && !id && me.consent) {
+    if (!sent.current && text && !id && me.consent && options.labels?.[model]) {
       sent.current = true;
       send(text).catch((e) => flash(e.message));
     }
-  }, [me.consent]);
+  }, [me.consent, model, !!options.labels]);
   return (
     <div className="split">
       <aside>
@@ -71,9 +94,17 @@ export function Chat({ id, params }: { id: string; params: URLSearchParams }) {
           <Plus size={16} />
           发起选购
         </a>
-        <input placeholder="查找对话" value={q} onChange={(e) => filter(e.target.value)} />
+        <input
+          placeholder="查找对话"
+          value={q}
+          onChange={(e) => filter(e.target.value)}
+        />
         {sessions.map((x) => (
-          <a key={x.id} href={"#ask/" + x.id} className={x.id === id ? "chosen" : ""}>
+          <a
+            key={x.id}
+            href={"#ask/" + x.id}
+            className={x.id === id ? "chosen" : ""}
+          >
             {x.title}
           </a>
         ))}
@@ -85,13 +116,18 @@ export function Chat({ id, params }: { id: string; params: URLSearchParams }) {
               <button
                 onClick={() => {
                   let title = prompt("对话名称");
-                  if (title) act(path, { title, version: session.version }, "PATCH");
+                  if (title)
+                    act(path, { title, version: session.version }, "PATCH");
                 }}
               >
                 重命名
               </button>
               <button
-                onClick={() => confirm("删除对话与关联记忆？") && act(path, {}, "DELETE", "已删除", "ask")}
+                onClick={() =>
+                  confirm(
+                    "删除对话、关联记忆、方案、决定、评价、纠错及相关通知？已购物品和私人笔记将保留。",
+                  ) && act(path, {}, "DELETE", "已删除", "ask")
+                }
               >
                 删除
               </button>
@@ -100,17 +136,54 @@ export function Chat({ id, params }: { id: string; params: URLSearchParams }) {
         </Head>
         {!me.consent ? (
           <div className="panel">
-            <p>开启后，助手可使用本次需求、近期对话和券包信息核价。可在个人中心撤回。</p>
-            <button className="primary" onClick={() => act("/api/me/consent", { accepted: true }, "PUT")}>
+            <p>
+              开启后，助手可使用本次需求、近期对话和券包信息核价。可在个人中心撤回。
+            </p>
+            <button
+              className="primary"
+              onClick={() => act("/api/me/consent", { accepted: true }, "PUT")}
+            >
               开启站内研究
             </button>
           </div>
         ) : (
           <>
+            <div className="row">
+              <ModelList
+                options={options}
+                value={model || ""}
+                disabled={running || (!!id && !session.id)}
+                change={async (ref) => {
+                  if (!approveModel(ref, options.labels[ref])) return;
+                  if (!id) {
+                    pick(ref);
+                    return;
+                  }
+                  await act(
+                    path + "/model-profile",
+                    {
+                      model: ref,
+                      confirm: true,
+                      version: session.version,
+                      selection: session.selection,
+                    },
+                    "PUT",
+                    "已切换选购模型",
+                  );
+                }}
+              />
+              <Link to="me/models">模型设置</Link>
+            </div>
             {!rows.length && (
               <div className="blank">
                 <Sparkles />
                 <h2>从一个具体的购买问题开始</h2>
+                {!model && options.labels && (
+                  <p>
+                    先选择本次选购使用的模型，或前往「模型设置」添加个人 API
+                    Key。
+                  </p>
+                )}
                 {options.memory && options.automatic === undefined && (
                   <div className="panel">
                     <p>
@@ -133,9 +206,22 @@ export function Chat({ id, params }: { id: string; params: URLSearchParams }) {
                     ))}
                   </div>
                 )}
-                <button onClick={() => send("50 元内适合通勤读的科幻小说")}>50 元内有什么科幻小说？</button>
-                <button onClick={() => send("200 元以内双人冬被 200×230")}>双人冬被怎么挑？</button>
-                <button onClick={() => send("预算 800 元，地铁通勤想买降噪耳机")}>
+                <button
+                  disabled={!options.labels?.[model]}
+                  onClick={() => send("50 元内适合通勤读的科幻小说")}
+                >
+                  50 元内有什么科幻小说？
+                </button>
+                <button
+                  disabled={!options.labels?.[model]}
+                  onClick={() => send("200 元以内双人冬被 200×230")}
+                >
+                  双人冬被怎么挑？
+                </button>
+                <button
+                  disabled={!options.labels?.[model]}
+                  onClick={() => send("预算 800 元，地铁通勤想买降噪耳机")}
+                >
                   800 元内的降噪耳机怎么选？
                 </button>
               </div>
@@ -158,8 +244,53 @@ export function Chat({ id, params }: { id: string; params: URLSearchParams }) {
                       )[r.state] ||
                       "选购记录"}
                   </small>
+                  {!!r.answer?.model_usage?.calls?.length && (
+                    <details>
+                      <summary>
+                        模型调用 {r.answer.model_usage.calls.length} 次 ·{" "}
+                        {r.answer.model_usage.estimated ? "含估算 " : ""}
+                        {r.answer.model_usage.tokens ??
+                          (r.answer.model_usage.known_tokens != null
+                            ? "已知 " + r.answer.model_usage.known_tokens
+                            : "用量未知")}{" "}
+                        tokens
+                      </summary>
+                      {Object.entries<Row>(r.answer.model_usage.roles).map(
+                        ([role, usage]) => (
+                          <p key={role}>
+                            {role} · 输入 {usage.input_tokens ?? "—"} · 输出{" "}
+                            {usage.output_tokens ?? "—"} · 工具{" "}
+                            {r.answer.tool_usage?.[role]?.used || 0} 次
+                          </p>
+                        ),
+                      )}
+                      {r.answer.model_usage.calls.map((c: Row, i: number) => (
+                        <p key={i}>
+                          第 {i + 1} 次 · {c.role} · {c.model} · 第 {c.batch} 批
+                          · 尝试 {c.attempt} ·{" "}
+                          {c.estimated
+                            ? "估算"
+                            : c.tokens == null
+                              ? "用量未知"
+                              : "实报"}{" "}
+                          {c.input_tokens ?? "—"} / {c.output_tokens ?? "—"} ·{" "}
+                          {c.cost == null ? "费用未知" : "预估 ¥" + c.cost}
+                        </p>
+                      ))}
+                      <small>
+                        配置版本 {r.answer.revision} ·{" "}
+                        {r.answer.model_usage.cost == null
+                          ? "费用不完整，已知部分 " +
+                            (r.answer.model_usage.known_cost ?? "—")
+                          : "预估费用 " + r.answer.model_usage.cost}
+                      </small>
+                    </details>
+                  )}
                   {r.answer?.usedMemory && (
-                    <Link to="me/memory"> · 已参考 {r.answer.memoryCount} 条记忆</Link>
+                    <Link to="me/memory">
+                      {" "}
+                      · 已参考 {r.answer.memoryCount} 条记忆
+                    </Link>
                   )}
                   {r.answer?.hasSummary && <small> · 已使用早期对话摘要</small>}
                   <p className="prose">{r.answer?.text}</p>
@@ -174,8 +305,9 @@ export function Chat({ id, params }: { id: string; params: URLSearchParams }) {
                         <summary>到手价明细</summary>
                         {r.answer.products.map((p: Row) => (
                           <p key={p.id}>
-                            {p.model} · 标价 {yuan(p.price)} + 运费 {yuan(p.freight)} − 券 {yuan(p.discount)}{" "}
-                            = {yuan(p.total)}
+                            {p.model} · 标价 {yuan(p.price)} + 运费{" "}
+                            {yuan(p.freight)} − 券 {yuan(p.discount)} ={" "}
+                            {yuan(p.total)}
                           </p>
                         ))}
                       </details>
@@ -186,8 +318,19 @@ export function Chat({ id, params }: { id: string; params: URLSearchParams }) {
                       <Link to={"post/" + s.postId}>
                         [{j + 1}] {s.title}
                       </Link>
+                      <details>
+                        <summary>核对原文</summary>
+                        <p className="prose">{s.excerpt}</p>
+                        <small>
+                          {s.relation} · 版本 {s.version} · 原文位置 {s.offset}{" "}
+                          · {s.method}
+                        </small>
+                      </details>
                     </div>
                   ))}
+                  {r.state === "Completed" && r.answer && (
+                    <DecisionActions run={r} />
+                  )}
                   {r.state === "Completed" &&
                     !running &&
                     last?.state !== "WaitingUser" &&
@@ -210,40 +353,53 @@ export function Chat({ id, params }: { id: string; params: URLSearchParams }) {
                   {i === rows.length - 1 && (
                     <div className="row actions">
                       {running ? (
-                        <button onClick={() => act("/runs/" + r.id + "/cancel", { version: r.version })}>
+                        <button
+                          onClick={() =>
+                            act("/runs/" + r.id + "/cancel", {
+                              version: r.version,
+                            })
+                          }
+                        >
                           停止
                         </button>
                       ) : (
                         <>
                           {r.state === "WaitingUser" && (
-                            <button onClick={() => send("", "skip")}>跳过澄清</button>
+                            <>
+                              <button onClick={() => send("", "skip")}>
+                                跳过澄清
+                              </button>
+                              <button
+                                onClick={() =>
+                                  act("/runs/" + r.id + "/cancel", {
+                                    version: r.version,
+                                  })
+                                }
+                              >
+                                停止澄清
+                              </button>
+                            </>
                           )}
                           {!r.answer?.memoryAction && (
-                            <button onClick={() => send("", "regenerate")}>重新研究</button>
+                            <button
+                              disabled={!options.labels?.[model]}
+                              onClick={() => send("", "regenerate")}
+                            >
+                              重新研究
+                            </button>
                           )}
                           <button
                             onClick={() => {
                               const v = prompt(
                                 "修改需求",
-                                rows.find((x) => x.id === session.current_run)?.question || r.question,
+                                rows.find((x) => x.id === session.current_run)
+                                  ?.question || r.question,
                               );
                               if (v) send(v, "edit");
                             }}
                           >
                             编辑问题
                           </button>
-                          {r.answer && (
-                            <button
-                              onClick={() =>
-                                act("/api/personal", {
-                                  kind: "选购方案",
-                                  body: r.question + "\n" + r.answer.text,
-                                })
-                              }
-                            >
-                              保存方案
-                            </button>
-                          )}
                         </>
                       )}
                     </div>
@@ -256,18 +412,31 @@ export function Chat({ id, params }: { id: string; params: URLSearchParams }) {
                 submit={running ? "替换需求" : "发送"}
                 cls="row"
                 run={(v) =>
-                  send(v.text, running ? "replace" : last?.state === "WaitingUser" ? "reply" : "message")
+                  send(
+                    v.text,
+                    running
+                      ? "replace"
+                      : last?.state === "WaitingUser"
+                        ? "reply"
+                        : "message",
+                  )
                 }
               >
                 <input
                   name="text"
+                  defaultValue={!id ? text : ""}
                   required
                   maxLength={1500}
                   placeholder="输入问题，或说「记住我喜欢轻量头戴耳机」"
                 />
               </Form>
               <label className="row">
-                <input type="checkbox" checked={skip} onChange={() => ignore(!skip)} /> 本次忽略偏好记忆
+                <input
+                  type="checkbox"
+                  checked={skip}
+                  onChange={() => ignore(!skip)}
+                />{" "}
+                本次忽略偏好记忆
               </label>
             </div>
           </>

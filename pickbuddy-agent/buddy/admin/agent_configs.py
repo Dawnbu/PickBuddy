@@ -39,6 +39,14 @@ def listing(session: auth.Admin):
             item["settings"].setdefault("tool_policies", default_policies())
         else:
             item["settings"] = {"name": item["settings"]["name"]}
+
+    def instruction(role):
+        if isinstance(session, auth.GatewayAdmin):
+            from market import planning
+
+            return planning.instruction(role)
+        return shopping.instruction(role, {"catalog": {"batch": "demo01"}})
+
     return {
         "active": current.config,
         "version": current.version,
@@ -46,11 +54,7 @@ def listing(session: auth.Admin):
         "providers": {k: bool(url and key) for k, (url, key) in providers().items()},
         "limits": defaults()["limits"],
         "tools": {k: sorted(v) for k, v in ROLES.items()},
-        "instructions": {
-            k: shopping.instruction(k, {"catalog": {"batch": "demo01"}}) for k in ROLES
-        }
-        if editable
-        else {},
+        "instructions": {k: instruction(k) for k in ROLES} if editable else {},
     }
 
 

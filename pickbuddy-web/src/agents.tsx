@@ -1,5 +1,5 @@
 import { useContext, useEffect, useState, type ReactNode } from "react";
-import { Access, api } from "./admin";
+import { Access, api,labHome,labParams } from "./evaluationAccess";
 import { tools as toolLabels, type Gate } from "./toolHealth";
 import BadCases, { Collect } from "./badCases";
 import "./agents.css";
@@ -23,6 +23,7 @@ type Role = {
   prompt: string;
   input_price: number | null;
   output_price: number | null;
+  cached_price?: number | null;
 };
 type Settings = {
   name: string;
@@ -312,9 +313,9 @@ export function AgentConfigs() {
                     onChange={(e) => change({ model: e.target.value })}
                   />
                 </label>
-                {(["input_price", "output_price"] as const).map((k) => (
+                {(["input_price", "output_price", "cached_price"] as const).map((k) => (
                   <label key={k}>
-                    {k === "input_price" ? "输入" : "输出"}单价（元 / 百万
+                    {k === "input_price" ? "输入" : k === "cached_price" ? "缓存命中输入" : "输出"}单价（元 / 百万
                     Token）
                     <input
                       type="number"
@@ -493,7 +494,7 @@ export function AgentConfigs() {
           {!draft && (
             <a
               href={
-                "/admin/evaluations?tab=agent&candidate=" +
+                labHome+"?tab=agent&candidate=" +
                 (item.id === active.id ? "" : item.id)
               }
             >
@@ -515,7 +516,7 @@ export function AgentConfigs() {
 }
 
 export function EvalCenter({ children }: { children: ReactNode }) {
-  const tab = new URLSearchParams(location.search).get("tab");
+  const tab = labParams().get("tab");
   const agent = tab === "agent";
   const user = useContext(Access);
   const allowed = user.sensitive && ["operator", "owner"].includes(user.role);
@@ -525,20 +526,20 @@ export function EvalCenter({ children }: { children: ReactNode }) {
       <div className="agent-tabs">
         <a
           aria-current={!agent && !cases ? "page" : undefined}
-          href="/admin/evaluations"
+          href={labHome}
         >
           RAG 评测
         </a>
         <a
           aria-current={agent ? "page" : undefined}
-          href="/admin/evaluations?tab=agent"
+          href={labHome+"?tab=agent"}
         >
           Agent 端到端
         </a>
         {allowed && (
           <a
             aria-current={cases ? "page" : undefined}
-            href="/admin/evaluations?tab=cases"
+            href={labHome+"?tab=cases"}
           >
             失败案例
           </a>
@@ -555,10 +556,10 @@ function Trials() {
     [detail, show] = useState<Detail>();
   const [base, setBase] = useState(""),
     [requestedCandidate, setCandidate] = useState(
-      new URLSearchParams(location.search).get("candidate") || "",
+      labParams().get("candidate") || "",
     ),
     [sample, setSample] = useState(
-      new URLSearchParams(location.search).get("sample") || "",
+      labParams().get("sample") || "",
     ),
     [live, toggle] = useState(false);
   async function refresh(key: string) {
@@ -572,7 +573,7 @@ function Trials() {
   }
   useEffect(() => {
     void action(() =>
-      refresh(new URLSearchParams(location.search).get("report") || ""),
+      refresh(labParams().get("report") || ""),
     );
   }, []);
   useEffect(() => {

@@ -14,7 +14,7 @@ engine = create_engine(
         username="buddy",
         password=os.getenv("PG_PASSWORD"),
         host="127.0.0.1",
-        port=55438,
+        port=int(os.getenv("PB_EVAL_PORT", "55438")),
         database="pickbuddy",
     ),
     pool_pre_ping=True,
