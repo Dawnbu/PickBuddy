@@ -1,172 +1,167 @@
-<h1 align="center">
-  <img src="docs/images/pickbuddy.png" alt="" width="38" align="absmiddle">
-  PickBuddy
-</h1>
+<div align="center">
 
-<p align="center">
-  <strong>多 Agent 选购助手与电商社区</strong><br>
-  比较到手价，查阅评测，保存选购方案。
+<img src="docs/images/pickbuddy.png" width="74" height="74" alt="">
+
+<h1>PickBuddy</h1>
+
+<p><strong>多 Agent 智能选购助手与电商社区</strong></p>
+
+<p>把你的预算、门店的实际报价和社区的使用体验放在一起比较。</p>
+
+<a href="pickbuddy-agent/"><img alt="Python 3.13" src="https://img.shields.io/badge/Python-3.13-087D70?style=flat-square"></a>
+<a href="pickbuddy-server/"><img alt="Java 21" src="https://img.shields.io/badge/Java-21-487A36?style=flat-square"></a>
+<a href="pickbuddy-web/"><img alt="React 19" src="https://img.shields.io/badge/React-19-256998?style=flat-square"></a>
+<a href="LICENSE"><img alt="MIT License" src="https://img.shields.io/badge/License-MIT-66558C?style=flat-square"></a>
+
+<p>
+  <a href="#核心功能">核心功能</a>　·
+  <a href="#快速开始"><strong>快速开始</strong></a>　·
+  <a href="#配置模型">模型配置</a>　·
+  <a href="docs/README.md">使用手册</a>
 </p>
 
-<p align="center">
-  <img alt="Version 0.4" src="https://img.shields.io/badge/version-v0.4-006C59?style=flat-square">
-  <a href="#本地部署"><img alt="Windows" src="https://img.shields.io/badge/platform-Windows-1769A6?style=flat-square"></a>
-  <a href="LICENSE"><img alt="MIT License" src="https://img.shields.io/badge/license-MIT-527044?style=flat-square"></a>
-</p>
+<img src="docs/images/assistant.png" width="100%" alt="PickBuddy 选购助手初始界面，包含模型选择、历史对话搜索和提问区">
 
-<p align="center">
-  <a href="#核心功能">核心功能</a> ·
-  <a href="#本地部署"><strong>快速开始</strong></a> ·
-  <a href="docs/README.md">使用手册</a> ·
-  <a href="#常见问题">常见问题</a>
-</p>
-
-<picture>
-  <source media="(max-width: 600px)" srcset="docs/images/assistant-mobile.png">
-  <img src="docs/images/assistant.png" alt="PickBuddy 选购助手的初始界面，包含新对话入口、提问区和偏好记忆开关">
-</picture>
-
-**PickBuddy** 是一个可在本地部署的消费决策平台。你可以向助手描述购买需求，也可以从商品详情页发起对话。不同的 Agent 分头查询商品和检索评测。你可以在回答中展开每款商品的到手价，核对自己的优惠券能抵多少，也可以点击引用，回到社区读完整的评测。
-
-首次启动会导入 **24 个大类、273 款商品和 292 篇选购资料**。切换[体验账号](#体验账号)，可以用买家身份选购下单，用商家身份发货，也可以进入平台后台审核商品和社区资料。
-
-> [!NOTE]
-> 选购助手需要可用的大模型。商品、报价和评测只从站内获取。助手不会代你下单。商品价格与库存仅供演示，支付、物流和退款均为模拟操作。
+</div>
 
 ## 核心功能
 
-### 选购助手
+**PickBuddy** 是一个可以本地部署的智能消费决策平台。你可以直接向助手描述需求，也可以从商品页或社区笔记发起选购。助手会比较符合条件的商品，解释各自的取舍，并附上可核对的价格明细和评测原文。
 
-- **多轮选购** · 按预算、用途、规格和个人偏好筛选商品。如果需求不够明确，助手会先追问。查询过程中可以随时修改条件或停止。
-- **跨店核价** · 比较同款商品在不同门店的报价，展开到手价明细，分别查看标价、运费和当前可用的优惠。
-- **引用与溯源** · 只想了解选购方法时，可以单独检索知识库。查看推荐时，点击引用即可阅读笔记原文。助手在引用前会核对文章版本和授权状态。
-- **方案管理** · 编辑问题、重新研究、切换不同版本的回答，或把满意的结果保存到个人中心，方便之后继续比较。
+### AI 选购助手
 
-### 对话与记忆
+- **多 Agent 协作**　协调 Agent 根据预算、用途和规格拆分任务，让商品检索与评测检索并行进行。遇到影响选择的关键信息缺口，助手会追问或补查。
+- **跨店比价**　同款商品按门店和规格分别核价。展开「到手价明细」，可以看到标价、运费和自己已领取的可用优惠券，尚未领到的券不会提前抵扣。
+- **知识库与引用**　通过 BM25 和 Milvus 检索站内资料，引用前复核文章版本和作者授权。只想了解选购方法时，也可以单独查阅知识库。
+- **多层记忆**　追问时延续已确认的条件。开启长期记忆后，Memory Agent 可以跨会话保留偏好和使用经历。每条记忆都能查看来源、修改或删除，提问时也能临时忽略。
+- **选购方案**　修改条件后可以回看不同版本的回答。保存方案时一并保留规格、门店、报价和引用，方便之后决定购买、暂缓或继续使用已有物品。
 
-继续追问时，助手会沿用当前对话里已经确认的条件。开启长期记忆后，新的对话也能参考你保存的偏好。
+[如何发起选购](docs/shopping.md#向助手提问) · [管理助手记忆](docs/shopping.md#管理助手记忆) · [保存方案与决定](docs/shopping.md#保存决定与反馈)
 
-- 在[助手记忆](docs/shopping.md#管理助手记忆)中查看每条偏好的原始表述，为偏好设置适用品类、使用场景和有效期。
-- 碰到互相矛盾的偏好时，助手会暂停使用冲突记录，等你确认后再采用。
-- 可以只在本次提问中忽略记忆，也可以关闭自动整理、停用单条记录或永久删除。
+### 商城与社区
 
-### 商城与订单
+商城提供 **24 个大类、64 个细分品类**的演示数据，涵盖图书、服饰、床品、纸品、个护、家电和数码产品等。商品、报价和评测均由站内维护。
 
-| 功能 | 可以做什么 |
+| 模块 | 主要功能 |
 | --- | --- |
-| [商品发现](docs/shopping.md#找商品和比较价格) | 按品类、关键词、价格和库存筛选，合并同款商品，收藏商品或关注门店。 |
-| [价格追踪](docs/shopping.md#设置提醒) | 查看站内历史价格，订阅降价、补货、上新和新评测提醒。 |
-| [优惠与限时购](docs/orders.md#领券与限时购) | 领取普通券或限量券，参加商品秒杀，查看活动受理记录和最终结果。 |
-| [购物车与结算](docs/orders.md#结算示例) | 按门店结算，选择地址与优惠券，提交前核对优惠分摊、运费和实付金额。 |
-| [订单与售后](docs/orders.md#订单和退款) | 取消待付款订单、模拟支付、查看物流、确认收货、评价与追评、申请整单退款。 |
+| [商品与门店](docs/shopping.md#找商品和比较价格) | 按品类、价格和库存筛选，合并同款报价，查看历史价格，订阅降价、补货和上新提醒 |
+| [优惠与交易](docs/orders.md) | 领取优惠券、参加限时秒杀、按店结算、查看物流、确认收货、评价与退款 |
+| [消费社区](docs/shopping.md#发布笔记和授权) | 发布关联商品的评测、关注作者、收藏和评论。作者可单独授权或撤销助手引用 |
+| [商家工作台](docs/workspace.md#商家工作台) | 开店、管理店员、维护商品与库存、配置促销、发货和处理售后 |
+| [平台管理](docs/workspace.md#平台管理) | 审核门店与商品、管理知识收录、核对发券结果、处理举报与工单 |
 
-### 社区与知识库
+### Agent 运行与评测
 
-用户可以发布关联商品的评测与购物笔记，按品类或关注关系浏览内容，收藏笔记、发表评论或关注作者。通过已完成订单发布的评价会保留购后标识。
+在管理后台打开一次回答的 [Run Trace](docs/workspace.md#查看一次-agent-研究)，可以沿时间线查看每个 Agent 收到了什么任务、调用了哪些工具、哪一步发生重试，以及各步骤的耗时。
 
-**公开发布和授权助手引用是两个独立的选择。** 作者允许收录、平台审核通过后，文章才会进入选购知识库。作者可以撤销授权，同时保留文章在社区中的公开展示。[了解内容授权](docs/shopping.md#发布笔记和授权)
+- **用量与费用**　每次模型请求单独记录服务商返回的 `usage`，展示输入、输出、缓存命中和推理 Token。缺失的用量单独标记，有适用单价时才估算费用。[计费规则](docs/workspace.md#费用如何计算)
+- **配置与回归**　调整角色模型、提示词、工具权限和调用预算，用 RAG、Agent 端到端评测与失败案例对比不同配置，支持发布和回滚。[配置与评测指南](docs/workspace.md#配置与评测)
 
-### 商家与平台运营
+## 快速开始
 
-- **[商家工作台](docs/workspace.md#商家工作台)** · 申请开店、分配店员权限、维护商品和库存、配置促销活动、处理发货与退款，查看门店订单统计。
-- **[平台管理](docs/workspace.md#平台管理)** · 审核门店、商品和知识收录申请，管理促销活动，核对发券结果，处理举报与工单，查看助手执行记录。
+以下步骤适用于 **Windows + PowerShell 7**。启动脚本使用 Docker Desktop 运行数据库、缓存和消息队列，在本机构建并启动应用。
 
-## 本地部署
-
-### 环境准备
-
-仓库提供 Windows 启动脚本。数据库和消息服务等基础设施在 Docker 中运行，前端构建、Java 服务与 Python 进程使用本机环境。
-
-| 组件 | 环境要求 |
+| 环境 | 需要安装 |
 | --- | --- |
-| 命令行 | Git、PowerShell 7 |
-| 容器 | Docker Desktop，使用 Linux 容器 |
-| 选购助手 | Python 3.13、uv |
-| 业务服务 | JDK 21、Maven |
-| 前端 | Node.js 22.12+、npm |
+| 基础工具 | Git、PowerShell 7、Docker Desktop（Linux 容器） |
+| [Agent 服务与 Worker](pickbuddy-agent/) | Python 3.13、uv |
+| [Java 业务后端](pickbuddy-server/) | JDK 21、Maven |
+| [React 前端](pickbuddy-web/) | Node.js 22.12+、npm |
 
-### 配置模型
+### 获取项目
 
-从仓库根目录的 [配置模板](.env.example) 创建本地 `.env`，已有配置时直接检查下列变量。系统模型使用兼容 Chat Completions 的 JSON 接口。请勿把密钥写入前端代码或提交到 Git。
-
-| 变量 | 用途 |
-| --- | --- |
-| `MODEL_BASE_URL` | 推理接口根地址，保留版本路径，省略 `/chat/completions` |
-| `MODEL_ID` | 服务已开通的模型或接入点 ID |
-| `ARK_API_KEY` | 系统模型的服务密钥 |
-| `SUMMARY_MODEL_ID` | 可选的同服务摘要模型，空值沿用系统模型 |
-| `PROFILE_MASTER_KEY` | 个人 API 凭据加密密钥，使用 32 字节随机值的 Base64 编码。留空时由启动脚本在 `.runtime/v04/profiles.key` 生成，请妥善备份，保留原密钥 |
-
-登录后在[模型设置](http://127.0.0.1:8027/#me/models)确认系统模型，或配置个人 HTTPS 接口、模型 ID 和 API Key。首次使用前请确认发送范围与费用。只想浏览商城、发帖或体验模拟交易，可以暂不配置推理服务。详见[模型与选购助手](docs/shopping.md#模型设置)。
-
-### 首次启动
-
-启动 Docker Desktop，等待引擎就绪。已在仓库内的用户可以直接运行最后一条命令。
+启动 Docker Desktop，等待引擎就绪。在 PowerShell 中运行以下命令。已有本地配置时会保留原文件。
 
 ```powershell
 git clone https://github.com/Dawnbu/PickBuddy.git
 cd PickBuddy
-# 按上方说明配置根目录 .env，保留已有配置
+if (-not (Test-Path .env)) { Copy-Item .env.example .env }
+```
+
+### 配置模型
+
+**选购助手需要接入大模型。** 首次部署建议配置系统模型，供选购、偏好整理和会话摘要使用。仅浏览商城和体验模拟交易可以跳过这一步。
+
+编辑项目根目录的 `.env`，按服务商提供的信息填写以下三项。[配置模板](.env.example) 默认使用火山方舟。
+
+```dotenv
+MODEL_BASE_URL=https://ark.cn-beijing.volces.com/api/v3
+MODEL_ID=你的模型或接入点ID
+ARK_API_KEY=你的API密钥
+```
+
+其他服务需兼容 Chat Completions 并支持 JSON 对象输出。替换接口地址和模型 ID 即可，密钥变量仍用 `ARK_API_KEY`。地址保留版本路径，程序会自动追加 `/chat/completions`。
+
+**使用个人 API Key**　登录后在「个人设置」开启站内研究授权，再到「模型设置」填写 HTTPS 接口根地址、模型 ID 和密钥。测试连接后，可设为新会话默认模型，也可以在已有对话顶部切换。[查看个人密钥的使用范围](docs/shopping.md#模型设置)
+
+> [!IMPORTANT]
+> 使用云端模型时，需求、相关对话与偏好、报价和授权资料片段会发送给所选服务。连接测试和正式调用都可能产生费用。请勿提交 `.env` 或在前端写入密钥。
+
+### 启动并登录
+
+在项目根目录执行以下命令。首次启动会下载依赖、构建应用、导入演示数据，并在后台建立知识索引。
+
+```powershell
 ./deploy/start.ps1 -Rebuild
 ```
 
-[启动脚本](deploy/start.ps1)会准备本地配置、启动容器、安装依赖、构建应用并导入演示数据。首次构建需要联网下载镜像和依赖。
+终端显示 `PickBuddy http://127.0.0.1:8027/` 后，打开 **[本地登录页](http://127.0.0.1:8027/#login)**。初始密码保存在 `.runtime/v04/accounts.md`，也可以自行注册。
 
-终端显示 `PickBuddy http://127.0.0.1:8027/` 后，打开 **[本地商城](http://127.0.0.1:8027/)**。知识索引在后台建立，可以先登录或浏览商品。
-
-### 体验账号
-
-首次启动后，在项目根目录下的 `.runtime/v04/accounts.md` 查看初始密码。也可以在[登录页](http://127.0.0.1:8027/#login)注册新账号。
-
-| 身份 | 用户名 | 本地入口 |
+| 身份 | 账号 | 本地入口 |
 | --- | --- | --- |
 | 买家 | `buyer` | [选购助手](http://127.0.0.1:8027/#ask) · [商城](http://127.0.0.1:8027/) · [社区](http://127.0.0.1:8027/#community) |
 | 商家 | `merchant` | [商家中心](http://127.0.0.1:8027/#merchant) |
-| 平台运营 | `owner` | [平台管理](http://127.0.0.1:8027/#admin) |
+| 管理员 | `owner` | [平台管理](http://127.0.0.1:8027/#admin) · [助手轨迹](http://127.0.0.1:8027/#admin/runs) |
 
-首次打开选购助手时，按提示开启站内研究。你可以单独决定是否允许助手自动整理长期偏好。
+首次使用选购助手时，按提示开启站内研究，在顶部选择模型并确认数据用途。自动记忆可以单独开启。助手不会代你下单，演示环境中的支付、物流和退款均为模拟操作。
 
-> [!TIP]
-> 同时体验买家和商家时，分别使用普通窗口与隐私窗口，避免共用登录状态。请使用虚构的收货地址，勿分享本地账号文件或 `deploy/.env`。
+### 停止与重启
 
-### 停止与再次启动
+```powershell
+# 停止服务，保留数据
+./deploy/stop.ps1
 
-在项目根目录执行对应命令。正常停机会保留账号、订单、对话和知识库数据。
+# 再次启动
+./deploy/start.ps1
+```
 
-| 操作 | PowerShell 命令 |
-| --- | --- |
-| 停止服务 | `./deploy/stop.ps1` |
-| 再次启动 | `./deploy/start.ps1` |
-| 更新代码后重新构建 | `./deploy/start.ps1 -Rebuild` |
+修改根目录的 `.env` 后，依次执行上面两条命令。更新代码后，将启动命令换成 `./deploy/start.ps1 -Rebuild`。
 
 ## 常见问题
 
 <details>
-<summary><strong>需要配置大模型 API Key 吗？</strong></summary>
+<summary><strong>模型列表为空，或个人 Key 可以对话却没有自动整理记忆？</strong></summary>
 
-使用系统模型时需要在仓库根目录的 `.env` 配置密钥。也可以在个人中心添加自己的 API，或选择部署者已接入的本机模型。未配置模型时仍能浏览商城，助手会提示先选择可用模型。当前版本不访问外部电商网站，也不获取站外实时价格。
+系统模型需要同时配置 `MODEL_BASE_URL`、`MODEL_ID` 和 `ARK_API_KEY`。确认修改的是根目录的 `.env`，然后重启服务。
+
+个人密钥只用于本人的选购与连接测试。自动整理偏好和生成摘要还需要启用相应授权，并由系统服务处理。使用独立摘要模型时，可设置同一服务下的 `SUMMARY_MODEL_ID`，留空则沿用 `MODEL_ID`。
 
 </details>
 
 <details>
-<summary><strong>商城可以打开，为什么助手暂时找不到资料？</strong></summary>
-
-先确认已开启站内研究，并已确认本次会话使用的模型。新环境需要等待知识索引建成。在 PowerShell 中检查服务状态，第二条命令返回的 `docs` 表示已完成索引的资料数量。
+<summary><strong>如何检查服务和知识索引是否就绪？</strong></summary>
 
 ```powershell
+docker compose -f deploy/compose.yaml ps -a
 Invoke-RestMethod http://127.0.0.1:8027/api/health
 Invoke-RestMethod http://127.0.0.1:8041/health
 ```
 
-如果只有个别笔记无法被引用，请核对作者授权与平台审核状态。
+依次检查容器、商城和 Agent 服务。最后一条返回的 `docs` 是已完成索引的授权文章数。日志位于 `.runtime/v04/`，商城、助手和 Worker 的日志分别以 `market`、`agent` 和 `jobs` 开头。
+
+如需额外建立方舟语义索引，请配置方舟接口和向量模型权限，在「平台管理 → 知识审核」选择「补建全部语义索引」并确认费用。
 
 </details>
 
 <details>
-<summary><strong>启动中断或无法访问本地页面，在哪里排查？</strong></summary>
+<summary><strong>升级或迁移时需要保留什么？</strong></summary>
 
-确认 Docker Desktop 正在运行，在项目根目录执行 `docker compose -f deploy/compose.yaml ps -a` 查看容器状态。应用日志位于 `.runtime/v04/`，分别以 `market`、`agent` 和 `jobs` 开头。保留现有的 `deploy/.env` 和 Docker 数据卷，避免丢失本地数据或连接凭据。
+保留 Docker 数据卷、根目录的 `.env` 和脚本生成的 `deploy/.env`。前者保存模型配置，后者保存基础设施凭据。
+
+若使用自动生成的凭据加密密钥，请同时备份 `.runtime/v04/profiles.key`。若自行配置了 `PROFILE_MASTER_KEY`，请保留原密钥，否则已有的个人 API Key 将无法解密。
 
 </details>
 
-更多操作说明见[用户手册](docs/README.md)。
+## 许可证
+
+PickBuddy 基于 [MIT 许可证](LICENSE) 开源。
