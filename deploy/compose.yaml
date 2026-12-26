@@ -1,4 +1,4 @@
-name: pickbuddy04
+name: pickbuddy
 services:
   mysql:
     image: mysql:8.4
@@ -69,24 +69,31 @@ services:
       canal.instance.dbPassword: ${PB_CDC:?}
       canal.instance.connectionCharset: UTF-8
       canal.instance.mysql.slaveId: "4041"
-      canal.instance.filter.regex: 'pickbuddy\\.(listing|shop|campaign)'
+      canal.instance.filter.regex: 'pickbuddy\\.(listing|shop|campaign|discovery)'
     ports: ["127.0.0.1:51114:11111"]
     volumes: ["cdc:/home/admin/canal-server/conf/example"]
+  etcd:
+    image: quay.io/coreos/etcd:v3.5.23
+    command: ["etcd", "--data-dir=/var/lib/milvus/etcd", "--listen-client-urls=http://0.0.0.0:2379", "--advertise-client-urls=http://etcd:2379", "--quota-backend-bytes=4294967296", "--auto-compaction-mode=revision", "--auto-compaction-retention=1000"]
+    volumes: ["knowledge:/var/lib/milvus"]
+    healthcheck:
+      test: ["CMD", "etcdctl", "endpoint", "health"]
+      interval: 5s
+      retries: 10
   milvus:
+    depends_on:
+      etcd: {condition: service_healthy}
     image: milvusdb/milvus:v2.6.9
     command: ["milvus", "run", "standalone"]
     environment:
       GOMAXPROCS: "2"
       DEPLOY_MODE: STANDALONE
-      ETCD_USE_EMBED: "true"
-      ETCD_DATA_DIR: /var/lib/milvus/etcd
-      ETCD_CONFIG_PATH: /milvus/configs/embedEtcd.yaml
+      ETCD_ENDPOINTS: etcd:2379
       COMMON_STORAGETYPE: local
     ports:
       - "127.0.0.1:19534:19530"
     volumes:
       - knowledge:/var/lib/milvus
-      - ./embedEtcd.yaml:/milvus/configs/embedEtcd.yaml:ro
     healthcheck:
       test: ["CMD", "curl", "-f", "http://localhost:9091/healthz"]
       interval: 5s

@@ -60,6 +60,8 @@ def setup():
         CREATE TABLE IF NOT EXISTS agent_checkpoint(
           rid text PRIMARY KEY,uid bigint,sid text, selection text,epoch bigint, snapshot jsonb,created timestamptz DEFAULT now());
         CREATE TABLE IF NOT EXISTS settings(uid bigint primary key,options jsonb);
+        CREATE TABLE IF NOT EXISTS tool_source(
+          id text PRIMARY KEY, enabled boolean NOT NULL, max_results int NOT NULL CHECK(max_results BETWEEN 1 AND 10));
         CREATE TABLE IF NOT EXISTS evaluation(id bigserial primary key,query text,expected text,result jsonb,created timestamptz default now());
         """)
         c.execute(Path(__file__).with_name("memory.sql").read_text(encoding="utf-8"))

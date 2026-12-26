@@ -131,7 +131,7 @@ export function Saved({ row: x }: { row: Row }) {
             </p>
           ))}
           {a.sources?.map((p: Row) => (
-            <Link key={p.id} to={"post/" + p.postId}>
+            p.url ? <a key={p.id} href={p.url} target="_blank" rel="noopener noreferrer">{p.title}</a> : <Link key={p.id} to={"post/" + p.postId}>
               {p.title}
             </Link>
           ))}

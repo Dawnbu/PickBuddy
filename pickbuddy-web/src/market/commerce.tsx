@@ -93,11 +93,11 @@ function Timer({ end }: { end: string }) {
 }
 export function Offers() {
   const me = useMe(),
-    address = useAddress(!!me.id),
-    campaigns = useData("/api/campaigns", [] as Row[], 6000);
-  const claims = useData(me.id ? "/api/me/claims" : "", [] as Row[], 4000),
-    coupons = useData(me.id ? "/api/me/coupons" : "");
-  const pending = "pending-" + me.id;
+    address = useAddress(!!me.id && !me.online),
+    campaigns = useData("/api/campaigns", [] as Row[], 6000).filter(c => (c.category === "AI决策套餐") === !!me.online);
+  const claims = useData(me.id ? "/api/me/claims" : "", [] as Row[], 4000).filter(c => (c.category === "AI决策套餐") === !!me.online),
+    coupons = useData(me.id ? "/api/me/coupons" : "").filter(c => (c.category==="AI决策套餐")===!!me.online);
+  const pending = (me.online ? "pending-credit-" : "pending-") + me.id;
   const [id, set] = useState(sessionStorage.getItem(pending) || "");
   const result = useData<Row>(id ? "/api/claims/" + id : "", {}, 1300);
   useEffect(() => {
@@ -138,10 +138,10 @@ export function Offers() {
   }
   return (
     <>
-      <Head title="领券与限时购" sub="每人每场一次 · 受理后请在本页查询最终结果">
-        <Link to="orders">我的订单</Link>
+      <Head title={me.online ? "决策套餐限量券" : "领券与限时购"} sub="每人每场一次 · 受理后请在本页查询最终结果">
+        <Link to={me.online ? "credits" : "orders"}>{me.online ? "购买决策额度" : "我的订单"}</Link>
       </Head>
-      {me.id && (
+      {me.id && !me.online && (
         <div className="panel">
           <Address {...address} />
         </div>

@@ -55,7 +55,7 @@ class CanalReader {
         );
         connector = CanalConnectors.newSingleConnector(addr, "example", "", "");
         connector.connect();
-        connector.subscribe("pickbuddy\\.(listing|shop|campaign)");
+        connector.subscribe("pickbuddy\\.(listing|shop|campaign|discovery)");
         connector.rollback();
       }
       var batch = connector.getWithoutAck(256);
@@ -66,7 +66,7 @@ class CanalReader {
         if (
           entry.getEntryType() != EntryType.ROWDATA ||
           !h.getSchemaName().equals("pickbuddy") ||
-          !Set.of("listing", "shop", "campaign").contains(h.getTableName())
+          !Set.of("listing", "shop", "campaign", "discovery").contains(h.getTableName())
         ) continue;
         var change = RowChange.parseFrom(entry.getStoreValue());
         boolean deleted = change.getEventType() == EventType.DELETE;

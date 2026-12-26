@@ -5,6 +5,7 @@ import { identity, Row, useData, api, go, flash, refresh } from "./shared";
 import { Browse, Item, Shops } from "./browse";
 import { Offers, Orders, Cart } from "./commerce";
 import { Login, Community, Account, Post, Write } from "./people";
+import { Credits, HotDetail } from "./discovery";
 import { Chat } from "./chat";
 import { Desk } from "./desk";
 import "./theme.css";
@@ -17,7 +18,7 @@ function App() {
     [message, toast] = useState(""),
     [open, menu] = useState(false);
   const me = useData<Row>("/api/me", {}, 30000),
-    cart = useData(me.id ? "/api/cart/items" : "");
+    cart = useData(me.id && !me.online ? "/api/cart/items" : "");
   useEffect(() => {
     let timer = 0;
     const change = () => {
@@ -41,8 +42,8 @@ function App() {
   const [hash, query] = route.slice(1).split("?"),
     [name = "home", id = ""] = hash.split("/"),
     params = new URLSearchParams(query);
-  const guest = ["", "home", "item", "shop", "shops", "community", "post", "offers", "login"].includes(name);
-  const tabs: Row = { home: "商城", ask: "选购助手", community: "社区", offers: "领券中心", orders: "订单" };
+  const guest = ["", "home", "item", "shop", "shops", "community", "hot", "post", "offers", "login"].includes(name);
+  const tabs: Row = me.online ? { ask: "选购助手", community: "社区", offers: "领券中心", credits: "决策额度与订单" } : { home: "商城", ask: "选购助手", community: "社区", offers: "领券中心", orders: "订单" };
   const active =
     (
       {
@@ -50,13 +51,17 @@ function App() {
         shop: "home",
         shops: "home",
         order: "orders",
+        hot: "community",
         post: "community",
         write: "community",
       } as Row
     )[name] ||
-    name ||
-    "home";
+    (me.online && (!name || name==="home") ? "community" : name || "home");
   function view() {
+    if (me.online === undefined) return null;
+    if (me.online && ["item", "shops", "shop", "cart", "orders", "order", "merchant"].includes(name)) return <Community />;
+    if (me.online && name === "me" && id === "tracking" && me.id) return <Account />;
+    if (!me.online && ["credits", "hot"].includes(name)) return <Browse q="" />;
     if (!guest && !me.id) {
       if (!me.guest) return null;
       sessionStorage.next = route;
@@ -80,6 +85,10 @@ function App() {
       case "orders":
       case "order":
         return <Orders id={id} />;
+      case "hot":
+        return <HotDetail id={id}/>;
+      case "credits":
+        return <Credits/>;
       case "community":
         return <Community />;
       case "post":
@@ -92,6 +101,7 @@ function App() {
       case "merchant":
         return <Desk tab={id} admin={name === "admin"} />;
       default:
+        if (me.online) return <Community/>;
         return <Browse q={params.get("q") || ""} />;
     }
   }
@@ -113,7 +123,7 @@ function App() {
               </a>
             ))}
           </nav>
-          <form
+          {me.online ? <div style={{flex:1}}/> : <><form
             className="search"
             onSubmit={(e) => {
               e.preventDefault();
@@ -126,7 +136,7 @@ function App() {
           <a className="icon" aria-label="购物车" href="#cart">
             <ShoppingBag size={21} />
             {cart.length > 0 && <sup>{cart.length}</sup>}
-          </a>
+          </a></>}
           {me.id ? (
             <>
               <a className="icon" href="#me/notices" aria-label="通知">
@@ -151,9 +161,9 @@ function App() {
         {view()}
       </main>
       <footer className="wrap row between">
-        <span>PickBuddy　·　站内示例价格 / 商品示意图 / 模拟交易</span>
+        <span>PickBuddy　·　{me.online ? "商品价格以原站为准 / 决策套餐为模拟交易" : "站内示例价格 / 商品示意图 / 模拟交易"}</span>
         <div className="row">
-          <a href="#merchant">商家中心</a>
+          {!me.online && <a href="#merchant">商家中心</a>}
           {me.kind === "ADMIN" && <a href="#admin">平台管理</a>}
           {["SUPPORT", "REVIEWER", "PUBLISHER", "AUDITOR"].includes(me.kind) && (
             <a href="#admin/tickets">工单管理</a>

@@ -270,7 +270,7 @@ class Claims {
   Object history(@RequestParam(defaultValue = "") String requestId) {
     return db.list(
       """
-      SELECT i.id claimId,i.campaign_id,i.state,i.reason,i.result_id resultId,c.title,c.kind,i.created_at
+      SELECT i.id claimId,i.campaign_id,i.state,i.reason,i.result_id resultId,c.title,c.kind,c.category,i.created_at
       FROM claim_intent i JOIN campaign c ON c.id=i.campaign_id WHERE uid=? AND (?='' OR req=?)
       ORDER BY created_at DESC LIMIT 100""",
       uid(),

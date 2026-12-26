@@ -25,6 +25,8 @@ class Topology {
     var exchange = new TopicExchange("pb.events", true, false);
     all.add(exchange);
     Map.of(
+      "decisions",
+      "decision.*",
       "trade.create",
       "claim.accepted",
       "trade.reconcile",
@@ -60,13 +62,17 @@ class Messaging {
   private final HotCache cache;
   private final Claims claims;
   private final Chats chats;
+  private final DecisionCredits credits;
+  private final Discovery discovery;
 
-  Messaging(Db db, RabbitTemplate rabbit, HotCache cache, Claims claims, Chats chats) {
+  Messaging(Db db, RabbitTemplate rabbit, HotCache cache, Claims claims, Chats chats, DecisionCredits credits, Discovery discovery) {
     this.db = db;
     this.rabbit = rabbit;
     this.cache = cache;
     this.claims = claims;
     this.chats = chats;
+    this.discovery = discovery;
+    this.credits = credits;
   }
 
   @Scheduled(fixedDelay = 80)
@@ -157,7 +163,7 @@ class Messaging {
     consume(msg, channel);
   }
 
-  @RabbitListener(queues = { "pb.cache.invalidate", "pb.notices", "pb.chat.projection" }, concurrency = "2")
+  @RabbitListener(queues = { "pb.cache.invalidate", "pb.notices", "pb.chat.projection", "pb.decisions" }, concurrency = "2")
   void projections(Message msg, Channel channel) throws Exception {
     consume(msg, channel);
   }
@@ -191,6 +197,8 @@ class Messaging {
         }
         check(envelope.path("schemaVersion").asInt() == 1, "协议版本不匹配");
         switch (topic) {
+          case "decision.paid" -> credits.deposit(str(payload,"order",32));
+          case "decision.observed" -> discovery.observe(payload);
           case "claim.accepted" -> claims.create(payload);
           case "reserve.confirm", "reserve.release", "reserve.return" -> claims.settle(payload, topic);
           case "catalog.changed" -> cache.invalidate(

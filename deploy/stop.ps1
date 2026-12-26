@@ -14,4 +14,12 @@ foreach($name in $names){
     }
     Remove-Item -LiteralPath $idPath
 }
-if(!$AppsOnly -and !$SecondOnly){docker compose -f "$PSScriptRoot/compose.yaml" stop}
+if (!$SecondOnly) {
+    $services = if ($AppsOnly) { @('web','server','agent','worker') } else { @() }
+    $project = docker ps --filter "label=com.docker.compose.project=pickbuddy" --format '{{.Names}}'
+    if ($project) {
+        if (!$env:PROFILE_MASTER_KEY) { $env:PROFILE_MASTER_KEY='unused-for-stop' }
+        try { docker compose -f "$root/compose.yaml" stop @services }
+        finally { if ($env:PROFILE_MASTER_KEY -eq 'unused-for-stop') { Remove-Item Env:PROFILE_MASTER_KEY } }
+    }
+}

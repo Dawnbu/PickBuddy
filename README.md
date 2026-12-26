@@ -6,7 +6,7 @@
 
 <p><strong>多 Agent 智能选购助手与电商社区</strong></p>
 
-<p>把你的预算、门店的实际报价和社区的使用体验放在一起比较。</p>
+<p>按预算研究商品，结合社区使用体验，跳转原站核对报价。</p>
 
 <a href="pickbuddy-agent/"><img alt="Python 3.13" src="https://img.shields.io/badge/Python-3.13-087D70?style=flat-square"></a>
 <a href="pickbuddy-server/"><img alt="Java 21" src="https://img.shields.io/badge/Java-21-487A36?style=flat-square"></a>
@@ -28,17 +28,21 @@
 
 **PickBuddy** 是一个可以本地部署的智能消费决策平台。你可以直接向助手描述需求，也可以从商品页或社区笔记发起选购。助手会比较符合条件的商品，解释各自的取舍，并附上可核对的价格明细和评测原文。
 
+默认打开[选购社区](http://127.0.0.1:8027/#community)。v0.5 测试版只接入京东商品，套餐采用模拟支付。外部商品价格为采集时的参考价，最终以原站为准。下文的门店比价和实物交易属于保留的商城演示模式。
+
 ### AI 选购助手
 
 - **多 Agent 协作**　协调 Agent 根据预算、用途和规格拆分任务，让商品检索与评测检索并行进行。遇到影响选择的关键信息缺口，助手会追问或补查。
-- **跨店比价**　同款商品按门店和规格分别核价。展开「到手价明细」，可以看到标价、运费和自己已领取的可用优惠券，尚未领到的券不会提前抵扣。
+- **京东商品与社区热榜**　关键词搜索和指定商品查询分别使用 JustOneAPI 搜索和详情接口。每轮复用首次检索结果，不调用额外的批量价格接口。社区按近 24 小时调研人数显示热门商品，浏览详情不调用商品 API。
+- **决策额度**　新账号有 3 次体验额度，可领限量券购买测试套餐。一次决策完成后扣 1 次，回答澄清不重复计次，失败或取消退回预留额度。
+- **跨店比价（商城演示模式）**　同款商品按门店和规格分别核价。展开「到手价明细」，可以看到标价、运费和自己已领取的可用优惠券，尚未领到的券不会提前抵扣。
 - **知识库与引用**　通过 BM25 和 Milvus 检索站内资料，引用前复核文章版本和作者授权。只想了解选购方法时，也可以单独查阅知识库。
 - **多层记忆**　追问时延续已确认的条件。开启长期记忆后，Memory Agent 可以跨会话保留偏好和使用经历。每条记忆都能查看来源、修改或删除，提问时也能临时忽略。
 - **选购方案**　修改条件后可以回看不同版本的回答。保存方案时一并保留规格、门店、报价和引用，方便之后决定购买、暂缓或继续使用已有物品。
 
 [如何发起选购](docs/shopping.md#向助手提问) · [管理助手记忆](docs/shopping.md#管理助手记忆) · [保存方案与决定](docs/shopping.md#保存决定与反馈)
 
-### 商城与社区
+### 商城与社区（商城演示模式）
 
 商城提供 **24 个大类、64 个细分品类**的演示数据，涵盖图书、服饰、床品、纸品、个护、家电和数码产品等。商品、报价和评测均由站内维护。
 
@@ -59,7 +63,7 @@
 
 ## 快速开始
 
-以下步骤适用于 **Windows + PowerShell 7**。启动脚本使用 Docker Desktop 运行数据库、缓存和消息队列，在本机构建并启动应用。
+以下步骤适用于 **Windows + PowerShell 7**。启动脚本在本机构建前端和 Java 包，Docker Desktop 在同一个 `pickbuddy` 项目中运行 web、server、agent、worker 和基础服务。
 
 | 环境 | 需要安装 |
 | --- | --- |
@@ -90,6 +94,8 @@ MODEL_ID=你的模型或接入点ID
 ARK_API_KEY=你的API密钥
 ```
 
+在根目录 `.env` 中设置 `JUSTONEAPI_TOKEN`，从 [JustOneAPI 控制台](https://dashboard.justoneapi.com/zh/login) 获取。有余额时发起商品检索可能产生真实费用。可选的 `TAVILY_API_KEY` 用于专业资料查询，默认关闭。参见[工具管理](docs/workspace.md#商品工具管理)。设置 `PB_LIVE_SEARCH=0` 后重启可切回商城演示模式。
+
 其他服务需兼容 Chat Completions 并支持 JSON 对象输出。替换接口地址和模型 ID 即可，密钥变量仍用 `ARK_API_KEY`。地址保留版本路径，程序会自动追加 `/chat/completions`。
 
 **使用个人 API Key**　登录后在「个人设置」开启站内研究授权，再到「模型设置」填写 HTTPS 接口根地址、模型 ID 和密钥。测试连接后，可设为新会话默认模型，也可以在已有对话顶部切换。[查看个人密钥的使用范围](docs/shopping.md#模型设置)
@@ -109,8 +115,8 @@ ARK_API_KEY=你的API密钥
 
 | 身份 | 账号 | 本地入口 |
 | --- | --- | --- |
-| 买家 | `buyer` | [选购助手](http://127.0.0.1:8027/#ask) · [商城](http://127.0.0.1:8027/) · [社区](http://127.0.0.1:8027/#community) |
-| 商家 | `merchant` | [商家中心](http://127.0.0.1:8027/#merchant) |
+| 买家 | `buyer` | [选购助手](http://127.0.0.1:8027/#ask) · [决策额度](http://127.0.0.1:8027/#credits) · [社区](http://127.0.0.1:8027/#community) |
+| 商家（商城演示模式） | `merchant` | [商家中心](http://127.0.0.1:8027/#merchant) |
 | 管理员 | `owner` | [平台管理](http://127.0.0.1:8027/#admin) · [助手轨迹](http://127.0.0.1:8027/#admin/runs) |
 
 首次使用选购助手时，按提示开启站内研究，在顶部选择模型并确认数据用途。自动记忆可以单独开启。助手不会代你下单，演示环境中的支付、物流和退款均为模拟操作。
@@ -127,6 +133,13 @@ ARK_API_KEY=你的API密钥
 
 修改根目录的 `.env` 后，依次执行上面两条命令。更新代码后，将启动命令换成 `./deploy/start.ps1 -Rebuild`。
 
+## 本地数据与验证
+
+- 默认的 Compose 项目为 `pickbuddy`，运行 web、server、agent、worker 和八个基础服务。应用入口仅绑定本机。更换项目名会切换数据卷，升级旧版本前请先备份，避免误用空库。不要运行带 `-v` 的清理命令删除原卷。
+- 根目录 `.env`、`deploy/.env`、`.runtime/`、本地开发资料、数据库和日志不随代码发布。仅提交空密钥模板。调试时不要分享完整的 Compose 配置或请求记录。商品和专业搜索凭据只注入处理在线任务的 agent 容器。
+- 在运行中的本机测试实例执行 `npm.cmd --prefix pickbuddy-web test`，浏览器回归使用模拟热榜，会新增本地测试账号和模拟订单。商城演示模式对应 `npm.cmd --prefix pickbuddy-web run test:market`。
+- 在 `pickbuddy-agent` 下执行 `uv run --frozen python -m pytest tests/test_market_discovery.py tests/shopping/test_justoneapi.py`，使用模拟上游响应。Java 的 `DecisionFlowTest` 需要已迁移的本地 MySQL。先在仓库根目录运行 `. ./deploy/init.ps1`，再设置 `$env:PB_LIVE_SEARCH='1'` 并执行 `mvn.cmd -f pickbuddy-server/pom.xml test`，该测试的数据随事务回滚。
+
 ## 常见问题
 
 <details>
@@ -142,12 +155,12 @@ ARK_API_KEY=你的API密钥
 <summary><strong>如何检查服务和知识索引是否就绪？</strong></summary>
 
 ```powershell
-docker compose -f deploy/compose.yaml ps -a
+docker compose ps -a
 Invoke-RestMethod http://127.0.0.1:8027/api/health
-Invoke-RestMethod http://127.0.0.1:8041/health
+docker compose exec -T agent python -c "import httpx; print(httpx.get('http://127.0.0.1:8041/health').json())"
 ```
 
-依次检查容器、商城和 Agent 服务。最后一条返回的 `docs` 是已完成索引的授权文章数。日志位于 `.runtime/v04/`，商城、助手和 Worker 的日志分别以 `market`、`agent` 和 `jobs` 开头。
+依次检查容器、商城和 Agent 服务。最后一条返回的 `docs` 是已完成索引的授权文章数。通过 `docker compose logs --tail 50 server agent worker` 检查应用日志。
 
 如需额外建立方舟语义索引，请配置方舟接口和向量模型权限，在「平台管理 → 知识审核」选择「补建全部语义索引」并确认费用。
 

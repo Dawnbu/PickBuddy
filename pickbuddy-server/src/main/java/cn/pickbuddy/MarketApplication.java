@@ -47,6 +47,8 @@ public class MarketApplication implements WebMvcConfigurer {
             "/api/shops/**",
             "/api/campaigns/**",
             "/api/community/feed",
+            "/api/community/hot",
+            "/api/community/hot/*",
             "/api/community/posts/*",
             "/api/me",
             "/api/health",

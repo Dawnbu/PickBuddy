@@ -22,7 +22,38 @@ STEP = """每次只选择一个动作。调用工具用 {"action":"CALL_TOOL","t
 已取得所需证据或确无结果时，返回 {"action":"FINISH","text":"给协调者的简洁结论，含依据及缺口"}。"""
 
 
-def instruction(role):
+def instruction(role, online=False, web_enabled=False):
+    if online:
+        common = COMMON.replace("站内选购", "选购").replace(
+            "不得访问外部网站", "只可使用分配的检索工具，不得自行访问网址"
+        )
+        if not web_enabled:
+            common += "\n本轮专业联网搜索关闭，研究资料只用站内授权文章。"
+        if role == ROOT:
+            return (
+                common
+                + "\n"
+                + COORD
+                + """
+商品工具只提供参考报价，运费、库存、结算优惠均未知。用户体验只能使用站内授权文章。
+技术要求可引用专业搜索摘要（web-编号），与社区体验分开标明。纯口碑或知识问题只派 Review Search。"""
+            )
+        if role == PRODUCT:
+            return (
+                common
+                + """
+你是 Product Search。每轮只发起一次 search_products，重复调用复用首次结果。只传简洁商品关键词 query，不传个人信息、链接或预算。
+从候选中选择合适规格，调用 calculate_offers 核对参考价，可传 ids 字符串数组。
+get_product_detail 只读取已有候选。禁止编造运费、库存或优惠，不重复查询。"""
+                + STEP
+            )
+        return (
+            common
+            + """
+你是 Review Search。使用 search_reviews 查询站内授权文章。涉及技术要求时，query 只写简短专业关键词，仅在专业联网开启时补充搜索摘要。
+不要把帖子正文或个人信息写入 query。调用 get_review_detail 读取候选，可选传 ids。区分站内使用感受和技术文档，缺失如实说明。"""
+            + STEP
+        )
     return (
         COMMON
         + "\n"
@@ -35,7 +66,15 @@ def instruction(role):
 
 
 def brief(item):
-    if "postId" in item:
+    if "url" in item and "price" in item:
+        return {
+            "id": item["id"],
+            "型号": item["model"],
+            "规格": item["spec"],
+            "参考价": item["price"] / 100,
+            "店铺": item["shop_name"],
+        }
+    if "postId" in item or "url" in item:
         return {
             k: item.get(k) for k in ("id", "title", "excerpt", "relation", "offset")
         }
@@ -102,10 +141,13 @@ def arguments(m, tool, args):
     category = m.cat or args.get("category", "")
     if (
         category
+        and not getattr(m, "online", False)
         and category != m.cat
         and category not in {p["category"] for p in m.names}
     ):
         raise ValueError("未知品类")
+    if getattr(m, "online", False):
+        category = ""
     query = args.get("query", "")
     if not isinstance(query, str) or len(query) > 240:
         raise ValueError("检索词过长")
@@ -127,6 +169,12 @@ def arguments(m, tool, args):
 
 
 def finish(m, r, a):
+    if (
+        getattr(m, "online", False)
+        and m.candidates
+        and "calculate_offers" not in m.visited
+    ):
+        raise ValueError("推荐前请核对商品参考价")
     if m.external:
         return {"text": "仅支持站内资料，无法访问外站。请提供站内品类或型号。"}
     hint = (
@@ -152,7 +200,9 @@ def finish(m, r, a):
         raise ValueError("无效引用")
     if not a.text.strip() or re.search(r"https?://", a.text):
         raise ValueError("回答无效")
-    if any(not read_post(s["postId"], s["version"]) for s in m.sources):
+    if any(
+        not read_post(s["postId"], s["version"]) for s in m.sources if "postId" in s
+    ):
         raise ValueError("引用已撤回")
     if products and not a.recommend:
         raise ValueError("缺少商品引用")

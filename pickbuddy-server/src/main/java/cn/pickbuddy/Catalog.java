@@ -404,6 +404,8 @@ class Catalog {
     int delay = b.has("delay") ? integer(b, "delay", 0, 86400) : 0;
     Long item = b.path("listingId").asLong() > 0 ? b.path("listingId").asLong() : null;
     boolean flash = kind.equals("ITEM");
+    if ("AI决策套餐".equals(b.path("category").asText().strip()))
+      require(shop==null && item==null && !flash,422,"决策套餐券只能由平台发行");
     require(
       Set.of("NORMAL", "LIMITED", "ITEM").contains(kind) && (!flash || item != null),
       422,
