@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { Sparkles, ShoppingBag, Search, Bell, Boxes, Menu } from "lucide-react";
-import { identity, Row, useData, api, go, flash, refresh } from "./shared";
+import { identity, Row, useData, api, go, flash, refresh, isAdmin, RoleBadge, Blank } from "./shared";
 import { Browse, Item, Shops } from "./browse";
 import { Offers, Orders, Cart } from "./commerce";
 import { Login, Community, Account, Post, Write } from "./people";
@@ -62,6 +62,15 @@ function App() {
     if (me.online && ["item", "shops", "shop", "cart", "orders", "order", "merchant"].includes(name)) return <Community />;
     if (me.online && name === "me" && id === "tracking" && me.id) return <Account />;
     if (!me.online && ["credits", "hot"].includes(name)) return <Browse q="" />;
+    if (name === "admin") {
+      if (!me.id) return <Login admin />;
+      if (!isAdmin(me.kind)) return (
+        <Blank>
+          <h2>此账号无后台访问权限</h2>
+          <a href="#home" className="button">返回首页</a>
+        </Blank>
+      );
+    }
     if (!guest && !me.id) {
       if (!me.guest) return null;
       sessionStorage.next = route;
@@ -139,6 +148,11 @@ function App() {
           </a></>}
           {me.id ? (
             <>
+              {isAdmin(me.kind) && (
+                <a className="admin-entry" aria-label="进入平台管理" href="#admin" title="进入平台管理">
+                  <RoleBadge kind={me.kind} />
+                </a>
+              )}
               <a className="icon" href="#me/notices" aria-label="通知">
                 <Bell size={20} />
                 {!!me.unread && <sup>{me.unread}</sup>}
@@ -157,17 +171,14 @@ function App() {
           </button>
         </div>
       </header>
-      <main className="wrap" key={route + "-" + me.id}>
+      <main className="wrap" key={route + "-" + me.id + "-" + me.kind}>
         {view()}
       </main>
       <footer className="wrap row between">
         <span>PickBuddy　·　{me.online ? "商品价格以原站为准 / 决策套餐为模拟交易" : "站内示例价格 / 商品示意图 / 模拟交易"}</span>
         <div className="row">
           {!me.online && <a href="#merchant">商家中心</a>}
-          {me.kind === "ADMIN" && <a href="#admin">平台管理</a>}
-          {["SUPPORT", "REVIEWER", "PUBLISHER", "AUDITOR"].includes(me.kind) && (
-            <a href="#admin/tickets">工单管理</a>
-          )}
+          {isAdmin(me.kind) && <a href="#admin">平台管理</a>}
           <a href="#me/tickets">帮助与反馈</a>
         </div>
       </footer>

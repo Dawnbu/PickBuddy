@@ -39,7 +39,7 @@ def connect(db):
         port=55438,
         user="buddy",
         dbname=db,
-        password=dotenv_values(root / ".env", interpolate=False)["PG_PASSWORD"],
+        password=dotenv_values(os.getenv("PB_PRIVATE_ENV") or root / ".env", interpolate=False)["PG_PASSWORD"],
         row_factory=dict_row,
     )
 

@@ -44,6 +44,10 @@ class Access extends OncePerRequestFilter {
     return (long) user;
   }
 
+  static boolean adminKind(String kind) {
+    return "ADMIN".equals(kind) || "SUPER_ADMIN".equals(kind);
+  }
+
   static boolean admin() {
     return SecurityContextHolder.getContext()
       .getAuthentication()
@@ -61,7 +65,9 @@ class Access extends OncePerRequestFilter {
     var auth = new UsernamePasswordAuthenticationToken(
       uid,
       null,
-      List.of(new SimpleGrantedAuthority("ROLE_" + role))
+      role.equals("SUPER_ADMIN")
+        ? List.of(new SimpleGrantedAuthority("ROLE_SUPER_ADMIN"), new SimpleGrantedAuthority("ROLE_ADMIN"))
+        : List.of(new SimpleGrantedAuthority("ROLE_" + role))
     );
     SecurityContextHolder.getContext().setAuthentication(auth);
   }
@@ -133,7 +139,7 @@ class Accounts {
 
   @GetMapping("/api/health")
   Object health() {
-    return Map.of("service", "pickbuddy", "version", DecisionCredits.ONLINE ? "0.5" : "0.4", "db", db.num("SELECT 1"));
+    return Map.of("service", "pickbuddy", "version", "5.1", "db", db.num("SELECT 1"));
   }
 
   @GetMapping("/api/shopping-mode")
@@ -153,7 +159,7 @@ class Accounts {
     return user;
   }
 
-  @PostMapping({ "/api/auth/register", "/api/auth/login" })
+  @PostMapping({ "/api/auth/register", "/api/auth/login", "/api/auth/admin-login" })
   Object enter(@RequestBody JsonNode b, HttpServletRequest r, HttpServletResponse s) {
     String name = str(b, "username", 60).toLowerCase(Locale.ROOT),
       password = str(b, "password", 128);
@@ -174,12 +180,15 @@ class Accounts {
       b.path("consent").asBoolean()
     );
     else {
-      var u = db.find("SELECT id,password_hash FROM account WHERE username=? AND enabled=1", name);
+      var u = db.find("SELECT id,kind,password_hash FROM account WHERE username=? AND enabled=1", name);
       require(
         u != null && passwords.matches(password, u.get("password_hash").asText()),
         401,
         "用户名或密码错误"
       );
+      if (r.getRequestURI().equals("/api/auth/admin-login")) {
+        require(Access.adminKind(u.path("kind").asText()), 403, "此账号无后台访问权限");
+      }
       uid = u.path("id").asLong();
     }
     String t = id() + id();

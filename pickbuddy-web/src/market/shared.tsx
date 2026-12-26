@@ -22,6 +22,15 @@ export const identity = createContext<Row>({});
 export function useMe() {
   return useContext(identity);
 }
+export function isAdmin(kind?: string) {
+  return kind === "ADMIN" || kind === "SUPER_ADMIN";
+}
+
+export function RoleBadge({ kind }: { kind?: string }) {
+  if (!isAdmin(kind)) return null;
+  return <span className="role-badge">{kind === "SUPER_ADMIN" ? "超级管理员" : "管理员"}</span>;
+}
+
 export function flash(message: string) {
   window.dispatchEvent(new CustomEvent("toast", { detail: message }));
 }

@@ -57,22 +57,8 @@ class Tickets {
     });
   }
 
-  @PostMapping("/api/admin/users/{id}/role")
-  void grant(@PathVariable long id,@RequestBody JsonNode b) {
-    String role=str(b,"role",20);
-    require(Set.of("USER","SUPPORT","REVIEWER","PUBLISHER","AUDITOR").contains(role),422,"角色无效");
-    db.atomic(()->{
-      check(db.exec("UPDATE account SET kind=? WHERE id=? AND kind<>'ADMIN' AND enabled=1",role,id)==1,"不能调整此账号");
-      db.exec("DELETE FROM login_token WHERE uid=?",id);
-      db.audit(uid(),"staff.role",id,role);
-      return null;
-    });
-  }
-
   @GetMapping("/api/admin/tickets")
   Object list(){
-    var role=db.one("SELECT kind FROM account WHERE id=?",uid()).get("kind").asText();
-    if(role.equals("AUDITOR"))return db.list("SELECT id,kind,state,version FROM ticket ORDER BY id DESC LIMIT 100");
     var rows=db.list("SELECT * FROM ticket ORDER BY id DESC LIMIT 100");
     for(var row:rows){
       row.set("changes",db.json.valueToTree(db.list("SELECT version,actor,action,response,created_at FROM ticket_revision WHERE ticket_id=? ORDER BY version",row.get("id").asLong())));
@@ -93,20 +79,13 @@ class Tickets {
       String action=str(b,"action",20), state=t.get("state").asText();
       long version=t.get("version").asLong(), owner=t.get("uid").asLong();
       check(version==b.path("version").asLong(),"STALE_VERSION");
-      String needed=switch(action){
-        case "claim","draft" -> "SUPPORT";
-        case "approve","reject" -> "REVIEWER";
-        case "publish","retract" -> "PUBLISHER";
-        case "assign" -> "ADMIN";
-        default -> throw new Problem(422,"操作无效");
-      };
-      require(role.equals("ADMIN")||role.equals(needed),403,"权限不足");
+      require(Access.adminKind(role),403,"权限不足");
       String response=null;
       switch(action){
         case "claim","assign" -> {
           check(state.equals("OPEN")||action.equals("assign")&&state.equals("ASSIGNED"),"不可分派");
           long handler=action.equals("assign")?b.path("handler").asLong():actor;
-          check(handler!=owner && db.num("SELECT COUNT(*) FROM account WHERE id=? AND enabled=1 AND kind IN ('ADMIN','SUPPORT')",handler)==1,"受理人无效");
+          check(handler!=owner && db.num("SELECT COUNT(*) FROM account WHERE id=? AND enabled=1 AND kind IN ('ADMIN','SUPER_ADMIN')",handler)==1,"受理人无效");
           db.exec("UPDATE ticket SET handler=?,state='ASSIGNED' WHERE id=?",handler,id);
         }
         case "draft" -> {
@@ -131,6 +110,7 @@ class Tickets {
           db.exec("UPDATE ticket SET state='OPEN',answer=NULL,handler=NULL,draft=NULL,reviewer=NULL,publisher=NULL WHERE id=?",id);
           db.exec("DELETE FROM notice WHERE uid=? AND ref=?",owner,"ticket:"+id);
         }
+        default -> throw new Problem(422,"操作无效");
       }
       db.exec("UPDATE ticket SET version=version+1 WHERE id=?",id);
       db.exec("INSERT INTO ticket_revision(ticket_id,version,actor,action,response) VALUES(?,?,?,?,?)",id,version,actor,action,response);

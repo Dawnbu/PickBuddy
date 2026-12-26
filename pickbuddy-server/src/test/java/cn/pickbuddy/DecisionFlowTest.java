@@ -75,17 +75,36 @@ class DecisionFlowTest {
         assertEquals(23, db.num("SELECT available FROM decision_balance WHERE uid=?", user));
         String first = id(),
           reply = id();
-        credits.reserve(user, first, "", false);
-        credits.reserve(user, reply, first, true);
+        credits.reserve(user, "USER", first, "", false);
+        credits.reserve(user, "USER", reply, first, true);
         credits.settle(first, false);
         credits.settle(reply, true);
         credits.settle(reply, false);
         assertEquals(22, db.num("SELECT available FROM decision_balance WHERE uid=?", user));
         String failed = id();
-        credits.reserve(user, failed, reply, false);
+        credits.reserve(user, "USER", failed, reply, false);
         credits.settle(failed, false);
         credits.settle(failed, false);
         assertEquals(22, db.num("SELECT available FROM decision_balance WHERE uid=?", user));
+        // Promotion during clarification releases the prior hold, even at zero balance.
+        db.exec("UPDATE decision_balance SET available=1 WHERE uid=?", user);
+        String waiting = id();
+        credits.reserve(user, "USER", waiting, "", false);
+        String continued = id();
+        credits.reserve(user, "ADMIN", continued, waiting, true);
+        credits.settle(continued, true);
+        assertEquals(1, db.num("SELECT available FROM decision_balance WHERE uid=?", user));
+        String last = id();
+        credits.reserve(user, "USER", last, "", false);
+        credits.settle(last, true);
+        for (String role : List.of("ADMIN", "SUPER_ADMIN")) {
+          String free = id();
+          credits.reserve(user, role, free, "", false);
+          credits.settle(free, true);
+          assertEquals(0, db.num("SELECT COUNT(*) FROM decision_ledger WHERE rid=?", free));
+        }
+        assertEquals(0, db.num("SELECT available FROM decision_balance WHERE uid=?", user));
+        assertEquals(409, assertThrows(Problem.class, () -> credits.reserve(user, "USER", id(), "", false)).status);
         var cache = mock(HotCache.class);
         var discovery = new Discovery(db, cache);
         String sku = String.valueOf(900000000000L + user);

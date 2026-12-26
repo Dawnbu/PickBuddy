@@ -63,19 +63,20 @@ if run("SELECT 1 FROM account LIMIT 1"):
     raise SystemExit
 pw = PasswordHasher(time_cost=2, memory_cost=16384, parallelism=1)
 for i in range(1, 201):
-    name, nick = {
-        1: ("buyer", "林小满"),
-        2: ("merchant", "声屿店长"),
-        3: ("owner", "平台运营"),
-    }.get(i, (f"buddydemo{i}", people[i % 12] + str(i)))
+    account_env, nick = {
+        1: ("PB_TEST_CUSTOMER", "林小满"),
+        2: ("PB_TEST_STORE", "声屿店长"),
+        3: ("PB_TEST_ADMIN", "平台运营"),
+    }.get(i, (None, people[i % 12] + str(i)))
+    name = os.environ[account_env] if account_env else f"buddydemo{i}"
     run(
         "INSERT INTO account(id,username,nickname,password_hash,kind,consent,sample) VALUES(%s,%s,%s,%s,%s,1,1)",
         (
             i,
             name,
             nick,
-            pw.hash(os.environ["PB_DEMO"]) if i < 4 else "disabled",
-            "ADMIN" if i == 3 else "USER",
+            pw.hash(os.environ[account_env + "_PASSWORD"]) if account_env else "disabled",
+            "SUPER_ADMIN" if i == 3 else "USER",
         ),
     )
 run("INSERT INTO address(uid,detail) VALUES(1,'体验用户 · 示例市 星河路 1 号自提点')")

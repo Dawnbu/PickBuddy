@@ -11,7 +11,7 @@ import pymysql
 
 def seed(cur):
     run = cur.execute
-    if not run("SELECT 1 FROM account WHERE id=1 AND username='buyer' AND sample=1"):
+    if not run("SELECT 1 FROM account WHERE id=1 AND username=%s AND sample=1", (os.environ["PB_TEST_CUSTOMER"],)):
         return
     if not run("INSERT IGNORE INTO demo_batch(name) VALUES ('v0.4-lifestyle')"):
         return

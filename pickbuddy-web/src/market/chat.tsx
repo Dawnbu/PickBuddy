@@ -10,6 +10,7 @@ import {
   act,
   Form,
   go,
+  isAdmin,
   useMe,
   useData,
   Head,
@@ -136,7 +137,15 @@ export function Chat({ id, params }: { id: string; params: URLSearchParams }) {
             </div>
           )}
         </Head>
-        {me.online && <p>每次完整决策使用 1 次额度，澄清不重复计次。<a href="#credits">可用 {balance.available ?? "…"} 次 · 购买额度</a></p>}
+        {me.online && (
+          <p>
+            {(balance.unlimited ?? isAdmin(me.kind)) ? (
+              <a href="#credits">决策额度不限次数</a>
+            ) : (
+              <>每次完整决策使用 1 次额度，澄清不重复计次。<a href="#credits">可用 {balance.available ?? "…"} 次 · 购买额度</a></>
+            )}
+          </p>
+        )}
         {!me.consent ? (
           <div className="panel">
             <p>

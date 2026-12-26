@@ -28,13 +28,13 @@
 
 **PickBuddy** 是一个可以本地部署的智能消费决策平台。你可以直接向助手描述需求，也可以从商品页或社区笔记发起选购。助手会比较符合条件的商品，解释各自的取舍，并附上可核对的价格明细和评测原文。
 
-默认打开[选购社区](http://127.0.0.1:8027/#community)。v0.5 测试版只接入京东商品，套餐采用模拟支付。外部商品价格为采集时的参考价，最终以原站为准。下文的门店比价和实物交易属于保留的商城演示模式。
+默认打开[选购社区](http://127.0.0.1:8027/#community)。v5.1 目前只接入京东商品，套餐采用模拟支付。外部商品价格为采集时的参考价，最终以原站为准。下文的门店比价和实物交易属于保留的商城演示模式。
 
 ### AI 选购助手
 
 - **多 Agent 协作**　协调 Agent 根据预算、用途和规格拆分任务，让商品检索与评测检索并行进行。遇到影响选择的关键信息缺口，助手会追问或补查。
 - **京东商品与社区热榜**　关键词搜索和指定商品查询分别使用 JustOneAPI 搜索和详情接口。每轮复用首次检索结果，不调用额外的批量价格接口。社区按近 24 小时调研人数显示热门商品，浏览详情不调用商品 API。
-- **决策额度**　新账号有 3 次体验额度，可领限量券购买测试套餐。一次决策完成后扣 1 次，回答澄清不重复计次，失败或取消退回预留额度。
+- **决策额度**　普通用户有 3 次初始体验额度，可领限量券购买决策套餐。管理员和超级管理员不限次数。一次决策完成后扣 1 次，回答澄清不重复计次，失败或取消退回预留额度。
 - **跨店比价（商城演示模式）**　同款商品按门店和规格分别核价。展开「到手价明细」，可以看到标价、运费和自己已领取的可用优惠券，尚未领到的券不会提前抵扣。
 - **知识库与引用**　通过 BM25 和 Milvus 检索站内资料，引用前复核文章版本和作者授权。只想了解选购方法时，也可以单独查阅知识库。
 - **多层记忆**　追问时延续已确认的条件。开启长期记忆后，Memory Agent 可以跨会话保留偏好和使用经历。每条记忆都能查看来源、修改或删除，提问时也能临时忽略。
@@ -44,7 +44,7 @@
 
 ### 商城与社区（商城演示模式）
 
-商城提供 **24 个大类、64 个细分品类**的演示数据，涵盖图书、服饰、床品、纸品、个护、家电和数码产品等。商品、报价和评测均由站内维护。
+商城可按品类组织图书、服饰、家电和数码等商品。商品、报价和评测均由站内维护。
 
 | 模块 | 主要功能 |
 | --- | --- |
@@ -86,15 +86,15 @@ if (-not (Test-Path .env)) { Copy-Item .env.example .env }
 
 **选购助手需要接入大模型。** 首次部署建议配置系统模型，供选购、偏好整理和会话摘要使用。仅浏览商城和体验模拟交易可以跳过这一步。
 
-编辑项目根目录的 `.env`，按服务商提供的信息填写以下三项。[配置模板](.env.example) 默认使用火山方舟。
+通过本机环境变量或仓库外的私有配置文件设置以下三项。[配置模板](.env.example) 默认使用火山方舟。
 
 ```dotenv
 MODEL_BASE_URL=https://ark.cn-beijing.volces.com/api/v3
 MODEL_ID=你的模型或接入点ID
-ARK_API_KEY=你的API密钥
+ARK_API_KEY=
 ```
 
-在根目录 `.env` 中设置 `JUSTONEAPI_TOKEN`，从 [JustOneAPI 控制台](https://dashboard.justoneapi.com/zh/login) 获取。有余额时发起商品检索可能产生真实费用。可选的 `TAVILY_API_KEY` 用于专业资料查询，默认关闭。参见[工具管理](docs/workspace.md#商品工具管理)。设置 `PB_LIVE_SEARCH=0` 后重启可切回商城演示模式。
+通过本机环境配置 `JUSTONEAPI_TOKEN`，从 [JustOneAPI 控制台](https://dashboard.justoneapi.com/zh/login) 获取。有余额时发起商品检索可能产生真实费用。可选的 `TAVILY_API_KEY` 用于专业资料查询，默认关闭。参见[工具管理](docs/workspace.md#商品工具管理)。设置 `PB_LIVE_SEARCH=0` 后重启可切回商城演示模式。
 
 其他服务需兼容 Chat Completions 并支持 JSON 对象输出。替换接口地址和模型 ID 即可，密钥变量仍用 `ARK_API_KEY`。地址保留版本路径，程序会自动追加 `/chat/completions`。
 
@@ -105,19 +105,13 @@ ARK_API_KEY=你的API密钥
 
 ### 启动并登录
 
-在项目根目录执行以下命令。首次启动会下载依赖、构建应用、导入演示数据，并在后台建立知识索引。
+在项目根目录执行以下命令。首次启动会下载依赖并构建应用。
 
 ```powershell
 ./deploy/start.ps1 -Rebuild
 ```
 
-终端显示 `PickBuddy http://127.0.0.1:8027/` 后，打开 **[本地登录页](http://127.0.0.1:8027/#login)**。初始密码保存在 `.runtime/v04/accounts.md`，也可以自行注册。
-
-| 身份 | 账号 | 本地入口 |
-| --- | --- | --- |
-| 买家 | `buyer` | [选购助手](http://127.0.0.1:8027/#ask) · [决策额度](http://127.0.0.1:8027/#credits) · [社区](http://127.0.0.1:8027/#community) |
-| 商家（商城演示模式） | `merchant` | [商家中心](http://127.0.0.1:8027/#merchant) |
-| 管理员 | `owner` | [平台管理](http://127.0.0.1:8027/#admin) · [助手轨迹](http://127.0.0.1:8027/#admin/runs) |
+启动后打开[登录页](http://127.0.0.1:8027/#login)，选择「注册账号」或使用自己的账号登录。登录后可以前往[选购助手](http://127.0.0.1:8027/#ask)、[决策额度](http://127.0.0.1:8027/#credits)或[社区](http://127.0.0.1:8027/#community)。
 
 首次使用选购助手时，按提示开启站内研究，在顶部选择模型并确认数据用途。自动记忆可以单独开启。助手不会代你下单，演示环境中的支付、物流和退款均为模拟操作。
 
@@ -131,21 +125,19 @@ ARK_API_KEY=你的API密钥
 ./deploy/start.ps1
 ```
 
-修改根目录的 `.env` 后，依次执行上面两条命令。更新代码后，将启动命令换成 `./deploy/start.ps1 -Rebuild`。
+修改本机配置后，依次执行上面两条命令。更新代码后，将启动命令换成 `./deploy/start.ps1 -Rebuild`。
 
-## 本地数据与验证
+## 本地数据
 
 - 默认的 Compose 项目为 `pickbuddy`，运行 web、server、agent、worker 和八个基础服务。应用入口仅绑定本机。更换项目名会切换数据卷，升级旧版本前请先备份，避免误用空库。不要运行带 `-v` 的清理命令删除原卷。
-- 根目录 `.env`、`deploy/.env`、`.runtime/`、本地开发资料、数据库和日志不随代码发布。仅提交空密钥模板。调试时不要分享完整的 Compose 配置或请求记录。商品和专业搜索凭据只注入处理在线任务的 agent 容器。
-- 在运行中的本机测试实例执行 `npm.cmd --prefix pickbuddy-web test`，浏览器回归使用模拟热榜，会新增本地测试账号和模拟订单。商城演示模式对应 `npm.cmd --prefix pickbuddy-web run test:market`。
-- 在 `pickbuddy-agent` 下执行 `uv run --frozen python -m pytest tests/test_market_discovery.py tests/shopping/test_justoneapi.py`，使用模拟上游响应。Java 的 `DecisionFlowTest` 需要已迁移的本地 MySQL。先在仓库根目录运行 `. ./deploy/init.ps1`，再设置 `$env:PB_LIVE_SEARCH='1'` 并执行 `mvn.cmd -f pickbuddy-server/pom.xml test`，该测试的数据随事务回滚。
+- 本地配置、数据库和日志不随代码发布。调试时不要分享完整的 Compose 配置或请求记录。商品和专业搜索凭据只注入处理在线任务的 agent 容器。
 
 ## 常见问题
 
 <details>
 <summary><strong>模型列表为空，或个人 Key 可以对话却没有自动整理记忆？</strong></summary>
 
-系统模型需要同时配置 `MODEL_BASE_URL`、`MODEL_ID` 和 `ARK_API_KEY`。确认修改的是根目录的 `.env`，然后重启服务。
+系统模型需要同时配置 `MODEL_BASE_URL`、`MODEL_ID` 和 `ARK_API_KEY`。确认当前环境已加载配置，然后重启服务。
 
 个人密钥只用于本人的选购与连接测试。自动整理偏好和生成摘要还需要启用相应授权，并由系统服务处理。使用独立摘要模型时，可设置同一服务下的 `SUMMARY_MODEL_ID`，留空则沿用 `MODEL_ID`。
 
@@ -169,9 +161,9 @@ docker compose exec -T agent python -c "import httpx; print(httpx.get('http://12
 <details>
 <summary><strong>升级或迁移时需要保留什么？</strong></summary>
 
-保留 Docker 数据卷、根目录的 `.env` 和脚本生成的 `deploy/.env`。前者保存模型配置，后者保存基础设施凭据。
+迁移前备份 Docker 数据卷、本机环境配置及其引用的私有文件。迁移后检查配置路径是否仍然有效。
 
-若使用自动生成的凭据加密密钥，请同时备份 `.runtime/v04/profiles.key`。若自行配置了 `PROFILE_MASTER_KEY`，请保留原密钥，否则已有的个人 API Key 将无法解密。
+请一并保留原有的凭据加密密钥，否则已保存的个人 API Key 将无法解密。
 
 </details>
 

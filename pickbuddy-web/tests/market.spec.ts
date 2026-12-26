@@ -30,10 +30,10 @@ async function chooseModel(page: Page, dialogsHandled = false) {
   }
 }
 
-async function login(page: Page, user: string) {
+async function login(page: Page, account: string) {
   await page.goto("/#login");
-  await page.locator("input[name=username]").fill(user);
-  await page.locator("input[name=password]").fill(process.env.PB_DEMO!);
+  await page.locator("input[name=username]").fill(process.env[account]!);
+  await page.locator("input[name=password]").fill(process.env[account + "_PASSWORD"]!);
   await page.getByRole("button", { name: "登录", exact: true }).click();
   await expect(page.locator(".avatar")).toBeVisible();
 }
@@ -87,7 +87,7 @@ test("注册、领券、加购、结算与模拟付款", async ({ page }) => {
   await page.getByText("申请整单退款").click({ trial: true });
 });
 test("选购对话、证据和商品返回", async ({ page }) => {
-  await login(page, "buyer");
+  await login(page, "PB_TEST_CUSTOMER");
   await page.locator(".ask input").fill("通勤降噪耳机 800 元以内");
   await page.locator(".ask button").click();
   await chooseModel(page);
@@ -100,7 +100,7 @@ test("选购对话、证据和商品返回", async ({ page }) => {
   await expect(page.locator(".detail")).toContainText("问助手");
 });
 test("运营与商家权限", async ({ page }) => {
-  await login(page, "owner");
+  await login(page, "PB_TEST_ADMIN");
   await page.goto("/#admin");
   await expect(page.locator("main")).toContainText("connected");
   await page.getByText("知识审核").click();
@@ -108,7 +108,7 @@ test("运营与商家权限", async ({ page }) => {
   await page.context().clearCookies();
   await page.goto("/#login");
   await page.reload();
-  await login(page, "merchant");
+  await login(page, "PB_TEST_STORE");
   await page.goto("/#merchant/listings");
   await expect(page.locator("main")).toContainText("WH-CH720N");
 });
@@ -204,7 +204,7 @@ test("个人中心管理记忆、移动布局和跨会话推荐", async ({ page 
 });
 
 test("模型设置、评测中心与角色配置走 Java 入口", async ({ page }) => {
-  await login(page, "owner");
+  await login(page, "PB_TEST_ADMIN");
   await page.goto("/#admin/research");
   await expect(page.locator("main")).toContainText("次研究");
   await page.getByLabel("研究状态").selectOption("Empty");
@@ -219,7 +219,7 @@ test("模型设置、评测中心与角色配置走 Java 入口", async ({ page 
   await page.getByRole("link", { name: "失败案例", exact: true }).click();
   await expect(page.locator("main")).toContainText("回归");
   await page.context().clearCookies();
-  await login(page, "buyer");
+  await login(page, "PB_TEST_CUSTOMER");
   await page.goto("/#me/models");
   await expect(
     page.getByLabel("选购模型").locator("option").nth(1),
@@ -243,7 +243,7 @@ test("模型设置、评测中心与角色配置走 Java 入口", async ({ page 
 });
 
 test("管理员 Trace 概览、逐次用量、回放及错误定位", async ({ page }) => {
-  await login(page, "owner");
+  await login(page, "PB_TEST_ADMIN");
   await page.goto("/#admin/runtime");
   await expect(page.getByText("工具健康", { exact: true })).toBeVisible();
   await expect(page.locator(".health-grid")).toContainText("商品检索");

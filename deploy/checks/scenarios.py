@@ -19,8 +19,8 @@ def signup():
 
 buyer = signup()
 seller = signup()
-ops = Client("owner")
-other = Client("merchant")
+ops = Client("PB_TEST_ADMIN")
+other = Client("PB_TEST_STORE")
 name = "测试门店" + key()[:6]
 shop = seller.post("/api/merchant/applications", name=name, description="端到端验收")[
     "id"

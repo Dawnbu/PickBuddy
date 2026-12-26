@@ -120,7 +120,7 @@ url = "/api/orders/" + order
 assert (
     user.post(url + "/payments", outcome="SUCCESS", amount=2780)["state"] == "SUCCESS"
 )
-Client("merchant").post(
+Client("PB_TEST_STORE").post(
     "/api/merchant/orders/" + order + "/ship",
     version=user.get(url)["version"],
     shipment="站内模拟物流",

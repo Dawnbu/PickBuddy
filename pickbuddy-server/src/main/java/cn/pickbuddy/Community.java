@@ -19,7 +19,7 @@ class Community {
   }
 
   static final String POSTS = """
-  SELECT p.*,a.nickname,a.sample,l.brand,l.model,l.category,l.spec,o.state order_state,
+  SELECT p.*,a.nickname,IF(a.kind IN ('ADMIN','SUPER_ADMIN'),a.kind,NULL) author_role,a.sample,l.brand,l.model,l.category,l.spec,o.state order_state,
   (SELECT COUNT(*) FROM reaction WHERE kind='like' AND target=p.id) likes,
   (SELECT COUNT(*) FROM reply WHERE post_id=p.id) comments
   FROM post p JOIN account a ON a.id=p.uid LEFT JOIN listing l ON l.id=p.listing_id
@@ -78,7 +78,7 @@ class Community {
       "replies",
       db.json.valueToTree(
         db.list(
-          "SELECT r.*,a.nickname FROM reply r JOIN account a ON a.id=r.uid WHERE post_id=? ORDER BY r.id",
+          "SELECT r.*,a.nickname,IF(a.kind IN ('ADMIN','SUPER_ADMIN'),a.kind,NULL) author_role FROM reply r JOIN account a ON a.id=r.uid WHERE post_id=? ORDER BY r.id",
           id
         )
       )

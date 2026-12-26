@@ -7,7 +7,7 @@ from common import Client, key, until
 
 if os.environ.get("PB_TEST_MODEL") != "test-fixture":
     raise SystemExit("Requires the isolated test-fixture model")
-admin = Client("owner")
+admin = Client("PB_TEST_ADMIN")
 u = Client()
 u.post(
     "/api/auth/register",

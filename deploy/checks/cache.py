@@ -81,7 +81,7 @@ for mode in ("off", "no-memcached", "full"):
         until(ready, 60)
         c = Client()
         c.http.base_url = url
-        c.post("/api/auth/login", username="owner", password=os.environ["PB_DEMO"])
+        c.post("/api/auth/login", username=os.environ["PB_TEST_ADMIN"], password=os.environ["PB_TEST_ADMIN_PASSWORD"])
         asyncio.run(exercise(800, 50))
 
         def counts():

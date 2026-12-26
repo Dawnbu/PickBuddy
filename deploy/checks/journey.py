@@ -9,7 +9,7 @@ u = user.post(
     nickname="回归用户",
     consent=True,
 )
-admin, shop = Client("owner"), Client("merchant")
+admin, shop = Client("PB_TEST_ADMIN"), Client("PB_TEST_STORE")
 user.get("/api/admin/dashboard", 403)
 user.get("/api/merchant/shops/1/orders", 403)
 user.get("/internal/runs/123/context", 403)

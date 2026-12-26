@@ -1,6 +1,7 @@
 import { useState, useEffect } from "react";
 import {
   Row,
+  isAdmin,
   useMe,
   useData,
   api,
@@ -139,7 +140,7 @@ export function Offers() {
   return (
     <>
       <Head title={me.online ? "决策套餐限量券" : "领券与限时购"} sub="每人每场一次 · 受理后请在本页查询最终结果">
-        <Link to={me.online ? "credits" : "orders"}>{me.online ? "购买决策额度" : "我的订单"}</Link>
+        <Link to={me.online ? "credits" : "orders"}>{me.online ? (isAdmin(me.kind) ? "查看决策额度" : "购买决策额度") : "我的订单"}</Link>
       </Head>
       {me.id && !me.online && (
         <div className="panel">

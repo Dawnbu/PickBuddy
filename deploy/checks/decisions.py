@@ -20,14 +20,38 @@ def register():
 def check():
     u, _, _ = register()
     reviewer, user, password = register()
-    admin = Client("owner")
+    admin = Client("PB_TEST_ADMIN")
     uid = reviewer.get("/api/me")["id"]
-    admin.post(f"/api/admin/users/{uid}/role", role="REVIEWER")
+    endpoint = f"/api/admin/users/{uid}/role"
+    owner = admin.get("/api/me")
+    assert owner["kind"] == "SUPER_ADMIN"
+    reviewer.get("/api/admin/tickets", expect=403)
+    reviewer.get("/api/ai/config", expect=403)
+    reviewer.post("/api/auth/admin-login", username=user, password=password, expect=403)
+    admin.post(endpoint, role="SUPER_ADMIN", expect=422)
+    admin.post(f"/api/admin/users/{owner['id']}/role", role="USER", expect=403)
+    admin.post(endpoint, role="ADMIN")
+    try:
+        assert reviewer.get("/api/me")["guest"]
+        reviewer.post("/api/auth/admin-login", username=user, password=password)
+        assert reviewer.get("/api/me")["kind"] == "ADMIN"
+        reviewer.get("/api/admin/users")
+        reviewer.get("/api/ai/config")
+        reviewer.post(endpoint, role="USER", expect=403)
+        reviewer.post(f"/api/admin/users/{owner['id']}/status", enabled=True, reason="test", expect=409)
+        tickets(u, reviewer, admin)
+    finally:
+        admin.post(endpoint, role="USER")
+    assert reviewer.get("/api/me")["guest"]
     reviewer.post("/api/auth/login", username=user, password=password)
     reviewer.get("/api/admin/users", expect=403)
+    print("PASS roles, session revocation, private records and ticket review")
+
+
+def tickets(u, reviewer, admin):
     sid = u.post("/sessions")["session_id"]
     query = "/api/admin/research?ref=" + sid + "&state=Empty&days=1"
-    reviewer.get(query, expect=403)
+    reviewer.get(query)
     u.get(query, expect=403)
     empty = admin.get(query)
     assert empty["counts"] == {"sessions": 1, "runs": 0, "n": 1}
@@ -71,10 +95,6 @@ def check():
     u.post(mine, action="appeal", version=5, detail="请补充步骤")
     u.post(mine, action="withdraw", version=6)
     assert not u.get(path) and not u.get("/api/me/notices")
-    admin.post(f"/api/admin/users/{uid}/role", role="USER")
-    print(
-        "PASS private items, decision, staff permissions, review, publication, appeal, withdrawal"
-    )
 
 
 if __name__ == "__main__":

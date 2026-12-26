@@ -57,7 +57,7 @@ def main():
     assert set(usage["roles"]) == {"Coordinator", "Product Search", "Review Search"}
     assert usage["known_tokens"] > 0 and answer["products"] and answer["sources"]
     assert all(p["total"] <= 80000 for p in answer["products"])
-    admin = Client("owner")
+    admin = Client("PB_TEST_ADMIN")
     path = "/api/ai/runs"
     u.post(path, action="detail", rid=msg["id"], expect=403)
     details = admin.post(path, action="detail", rid=msg["id"])

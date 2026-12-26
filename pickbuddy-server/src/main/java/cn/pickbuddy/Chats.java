@@ -178,7 +178,7 @@ class Chats {
       b.at("/article/version").isIntegralNumber(),422,"笔记参数无效");
     String req = requestKey(str(b, "request_id", 80));
     return db.atomic(() -> {
-      var a = db.one("SELECT consent FROM account WHERE id=? AND enabled=1 FOR UPDATE", user);
+      var a = db.one("SELECT consent,kind FROM account WHERE id=? AND enabled=1 FOR UPDATE", user);
       require(a.get("consent").asBoolean(), 403, "请在个人中心开启站内 AI 研究");
       var session = db.one("SELECT * FROM chat_session WHERE uid=? AND id=? FOR UPDATE", user, sid);
       var prev = db.find("SELECT * FROM chat_run WHERE sid=? AND req=?", sid, req);
@@ -228,7 +228,7 @@ class Chats {
       check(!ref.isBlank(), "请先确认选购模型");
       if (b.has("model")) check(ref.equals(b.path("model").asText()), "模型选择已变化，请刷新");
       if (Set.of("reply","skip").contains(kind)) check(ref.equals(before.path("model_ref").asText()), "请使用原模型继续澄清");
-      credits.reserve(user, rid, old, Set.of("reply","skip").contains(kind));
+      credits.reserve(user, a.path("kind").asText(), rid, old, Set.of("reply","skip").contains(kind));
       long next = version + 1;
       db.exec(
         "INSERT INTO chat_run(id,sid,uid,req,question,version,state,params,parent_run,model_ref) VALUES(?,?,?,?,?,?,'Pending',?,?,?)",
