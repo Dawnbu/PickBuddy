@@ -7,7 +7,7 @@ import aiohttp
 from common import Client, base, key, sample_sessions, sql, until
 
 tokens = [token for _, token in sample_sessions(200)]
-admin = Client("owner")
+admin = Client("PB_TEST_ADMIN")
 listing = 99
 price, freight = sql("select price,freight from listing where id=%s", listing)[0]
 

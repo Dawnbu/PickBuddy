@@ -87,7 +87,7 @@ url = "/api/orders/" + order
 purchase = {"action": "purchase", "orderId": order, "listingId": 1}
 u.post(MEM, expect=404, **purchase)
 u.post(url + "/payments", outcome="SUCCESS", amount=quote["payable"])
-Client("merchant").post(
+Client("PB_TEST_STORE").post(
     "/api/merchant/orders/" + order + "/ship",
     version=u.get(url)["version"],
     shipment="模拟物流",
@@ -270,7 +270,7 @@ pid = u.post(
 )["id"]
 post = "/api/community/posts/" + str(pid)
 u.post(post + "/grant", version=1)
-admin = Client("owner")
+admin = Client("PB_TEST_ADMIN")
 kb = "/api/ai/knowledge"
 try:
     until(

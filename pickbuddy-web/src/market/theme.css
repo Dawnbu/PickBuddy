@@ -998,3 +998,31 @@ footer {
     padding: 5px 8px;
   }
 }
+
+.role-badge {
+  margin-inline-start: 4px;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 1.5;
+  white-space: nowrap;
+}
+.admin-entry .role-badge {
+  margin: 0;
+  font-size: 14px;
+}
+.admin-entry:hover .role-badge {
+  color: var(--ink);
+  text-decoration: underline;
+}
+@media (max-width: 530px) {
+  .bar:has(.admin-entry) {
+    gap: 7px;
+  }
+  .admin-entry .role-badge {
+    font-size: 12px;
+  }
+  .bar:has(.admin-entry) .logo {
+    font-size: 17px;
+  }
+}

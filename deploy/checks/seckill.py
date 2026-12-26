@@ -293,12 +293,13 @@ def main():
     )
     if not common.sql("SELECT 1 FROM account LIMIT 1"):
         common.sql(
-            "INSERT INTO account(username,nickname,password_hash,kind,sample) VALUES('owner','压测运营',%s,'ADMIN',1)",
+            "INSERT INTO account(username,nickname,password_hash,kind,sample) VALUES(%s,'压测运营',%s,'ADMIN',1)",
+            os.environ["PB_TEST_ADMIN"],
             PasswordHasher(time_cost=2, memory_cost=16384, parallelism=1).hash(
-                os.environ["PB_DEMO"]
+                os.environ["PB_TEST_ADMIN_PASSWORD"]
             ),
         )
-    admin = common.Client("owner")
+    admin = common.Client("PB_TEST_ADMIN")
     if common.sql("SELECT 1 FROM campaign WHERE state <> 'ENDED' LIMIT 1"):
         raise RuntimeError("隔离库存在未结束活动，先核对前一次运行")
     root = RUNTIME / "seckill" / datetime.now().strftime("%Y%m%d-%H%M%S-%f")

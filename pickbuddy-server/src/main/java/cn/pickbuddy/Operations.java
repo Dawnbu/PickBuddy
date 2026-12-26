@@ -64,12 +64,17 @@ class Operations {
   }
 
   @GetMapping("/api/admin/{kind:shops|listings|users|audit|claims|events|campaigns|reconciliation}")
-  Object list(@PathVariable String kind) {
+  Object list(@PathVariable String kind, @RequestParam(defaultValue = "") String q) {
     return switch (kind) {
       case "shops" -> db.list("SELECT * FROM shop ORDER BY state='PENDING' DESC,id DESC LIMIT 100");
       case "listings" -> db.list("SELECT * FROM listing ORDER BY state='PENDING' DESC,id DESC LIMIT 100");
       case "users" -> db.list(
-        "SELECT id,nickname,kind,enabled,sample FROM account WHERE NOT (sample=1 AND password_hash='!') ORDER BY id DESC LIMIT 250"
+        """
+        SELECT id,username,nickname,kind,enabled,sample FROM account
+        WHERE password_hash NOT IN ('!', 'disabled')
+          AND (?='' OR CAST(id AS CHAR)=? OR LOCATE(?,username)>0 OR LOCATE(?,nickname)>0)
+        ORDER BY (username=? OR CAST(id AS CHAR)=?) DESC,kind='SUPER_ADMIN' DESC,kind='ADMIN' DESC,id DESC LIMIT 250""",
+        q, q, q, q, q, q
       );
       case "audit" -> db.list("SELECT * FROM audit ORDER BY id DESC LIMIT 100");
       case "events" -> db.list(
@@ -86,12 +91,33 @@ class Operations {
     };
   }
 
+  @PostMapping("/api/admin/users/{id}/role")
+  void grant(@PathVariable long id, @RequestBody JsonNode b) {
+    String role = str(b, "role", 20);
+    require(Set.of("USER", "ADMIN").contains(role), 422, "仅可任命或撤销管理员");
+    long actor = uid();
+    require(actor != id, 403, "不能修改自己的权限");
+    db.atomic(() -> {
+      var operator = db.one("SELECT kind,enabled FROM account WHERE id=? FOR UPDATE", actor);
+      require(operator.path("enabled").asBoolean() && operator.path("kind").asText().equals("SUPER_ADMIN"),
+        403, "只有超级管理员可以调整权限");
+      String previous = role.equals("ADMIN") ? "USER" : "ADMIN";
+      check(db.exec("""
+        UPDATE account SET kind=? WHERE id=? AND kind=? AND enabled=1
+        AND password_hash NOT IN ('!', 'disabled')""", role, id, previous) == 1,
+        "账号已停用或身份已变更，请刷新后重试");
+      db.exec("DELETE FROM login_token WHERE uid=?", id);
+      db.audit(actor, "staff.role", id, previous + " -> " + role);
+      return null;
+    });
+  }
+
   @PostMapping("/api/admin/users/{id}/status")
   void user(@PathVariable long id, @RequestBody JsonNode b) {
     db.atomic(() -> {
       check(
         db.exec(
-          "UPDATE account SET enabled=? WHERE id=? AND kind<>'ADMIN'",
+          "UPDATE account SET enabled=? WHERE id=? AND kind='USER'",
           b.path("enabled").asBoolean(),
           id
         ) == 1,

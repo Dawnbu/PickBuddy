@@ -2,11 +2,11 @@
 
 from common import Client, until
 
-a = Client("owner")
+a = Client("PB_TEST_ADMIN")
 cfg = "/api/admin/agent-configs"
 trials = "/api/admin/agent-trials"
 rag = "/api/admin/rag"
-Client("buyer").get(cfg, expect=403)
+Client("PB_TEST_CUSTOMER").get(cfg, expect=403)
 c = a.get(cfg)
 initial = c["active"]
 draft = next(x["settings"] for x in c["configs"] if x["id"] == initial)

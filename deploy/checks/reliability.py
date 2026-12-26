@@ -8,7 +8,7 @@ import pika
 import redis
 from common import Client, key, secret, sql, until
 
-a = Client("owner")
+a = Client("PB_TEST_ADMIN")
 one = Client()
 two = Client()
 two.http.base_url = "http://127.0.0.1:8028"

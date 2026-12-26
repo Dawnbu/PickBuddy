@@ -8,6 +8,8 @@ import {
   act,
   useData,
   useMe,
+  RoleBadge,
+  isAdmin,
   Head,
   Form,
   Fields,
@@ -195,12 +197,8 @@ export function Desk({ admin = false, tab }: { admin?: boolean; tab: string }) {
   const [group, setGroup] = useState("");
   const subs = children(group || cats[0]);
   const staff = useMe();
-  const menu: Row = admin
-    ? staff.kind === "ADMIN"
-      ? ops
-      : { tickets: "工单管理" }
-    : merchant;
-  tab = tab || Object.keys(menu)[0];
+  const menu: Row = admin ? ops : merchant;
+  if (!Object.hasOwn(menu, tab)) tab = Object.keys(menu)[0];
   const stores = useData(admin ? "" : "/api/merchant/shops");
   const [selected, select] = useState(0),
     [q, search] = useState("");
@@ -218,7 +216,7 @@ export function Desk({ admin = false, tab }: { admin?: boolean; tab: string }) {
             : "";
   const dashboard = ["dashboard", "config"].includes(tab);
   const rows = useData<any>(
-    url,
+    tab === "users" && q.trim() ? url + "?q=" + encodeURIComponent(q.trim()) : url,
     dashboard ? {} : [],
     ["dashboard", "evaluation"].includes(tab) ? 5000 : 0,
   );
@@ -390,8 +388,8 @@ export function Desk({ admin = false, tab }: { admin?: boolean; tab: string }) {
           <div className="ops" key={location.hash}>
             <Access.Provider
               value={{
-                role: staff.kind === "ADMIN" ? "owner" : "viewer",
-                sensitive: staff.kind === "ADMIN",
+                role: isAdmin(staff.kind) ? "owner" : "viewer",
+                sensitive: isAdmin(staff.kind),
                 username: staff.username,
                 expires: 0,
               }}
@@ -416,7 +414,7 @@ export function Desk({ admin = false, tab }: { admin?: boolean; tab: string }) {
           <>
             <input
               className="filter"
-              placeholder="筛选当前记录"
+              placeholder={tab === "users" ? "按用户名、昵称或用户编号搜索" : "筛选当前记录"}
               value={q}
               onChange={(e) => search(e.target.value)}
             />
@@ -424,7 +422,7 @@ export function Desk({ admin = false, tab }: { admin?: boolean; tab: string }) {
             {rows
               .filter(
                 (x: Row) =>
-                  !q ||
+                  tab === "users" || !q ||
                   JSON.stringify(x).toLowerCase().includes(q.toLowerCase()),
               )
               .map((x: Row, i: number) => {
@@ -445,6 +443,7 @@ export function Desk({ admin = false, tab }: { admin?: boolean; tab: string }) {
                           x.kind ||
                           x.rid ||
                           x.id}
+                        {tab === "users" && <> <RoleBadge kind={x.kind} /></>}
                       </b>
                       <small>
                         {x.id && "#" + x.id} {label(x.state)}{" "}
@@ -452,6 +451,7 @@ export function Desk({ admin = false, tab }: { admin?: boolean; tab: string }) {
                       </small>
                     </div>
                     <p>
+                      {tab === "users" && <small>@{x.username}{!x.enabled && " · 已停用"}</small>}
                       {x.spec} {x.price && yuan(x.price)}{" "}
                       {x.available != null &&
                         "可售 " +
@@ -548,32 +548,21 @@ export function Desk({ admin = false, tab }: { admin?: boolean; tab: string }) {
                           停止活动
                         </button>
                       )}
-                      {tab === "users" && x.kind !== "ADMIN" && (
-                        <select
-                          aria-label="调整账号角色"
-                          value={x.kind}
-                          onChange={(e) => {
-                            if (
-                              confirm(
-                                "调整权限将使这个账号的登录失效。确认调整？",
-                              )
-                            )
-                              act(ref + "/role", { role: e.target.value });
-                          }}
-                        >
-                          {Object.entries({
-                            USER: "普通用户",
-                            SUPPORT: "工单受理",
-                            REVIEWER: "工单复核",
-                            PUBLISHER: "答复发布",
-                            AUDITOR: "只读摘要",
-                          }).map(([k, v]) => (
-                            <option key={k} value={k}>
-                              {v}
-                            </option>
-                          ))}
-                        </select>
-                      )}
+                      {tab === "users" && staff.kind === "SUPER_ADMIN" && !!x.enabled &&
+                        x.id !== staff.id && ["USER", "ADMIN"].includes(x.kind) && (
+                          <button
+                            className={x.kind === "USER" ? "primary" : ""}
+                            onClick={() => {
+                              const grant = x.kind === "USER";
+                              const action = grant ? "设为管理员" : "撤销管理员权限";
+                              if (confirm(`确认对 ${x.nickname}（@${x.username}，#${x.id}）执行「${action}」？对方需要重新登录。`))
+                                act(ref + "/role", {role: grant ? "ADMIN" : "USER"}, "POST",
+                                  grant ? "已设为管理员" : "已撤销管理员权限");
+                            }}
+                          >
+                            {x.kind === "USER" ? "设为管理员" : "撤销管理员权限"}
+                          </button>
+                        )}
                       {tab === "tickets" && (
                         <TicketActions row={x} url={ref} staff={staff} />
                       )}
@@ -591,7 +580,7 @@ export function Desk({ admin = false, tab }: { admin?: boolean; tab: string }) {
                           重投
                         </button>
                       )}
-                      {tab === "users" && x.kind !== "ADMIN" && (
+                      {tab === "users" && x.kind === "USER" && (
                         <button
                           onClick={() =>
                             reason(ref + "/status", { enabled: !x.enabled })
@@ -683,7 +672,6 @@ function TicketActions({
   url: string;
   staff: Row;
 }) {
-  const role = (r: string) => staff.kind === r || staff.kind === "ADMIN";
   const send = (action: string, extra: Row = {}) =>
     act(url, { action, version: x.version, ...extra });
   const reason = (action: string) => {
@@ -692,10 +680,10 @@ function TicketActions({
   };
   return (
     <>
-      {x.state === "OPEN" && role("SUPPORT") && (
+      {x.state === "OPEN" && (
         <button onClick={() => send("claim")}>认领</button>
       )}
-      {["OPEN", "ASSIGNED"].includes(x.state) && staff.kind === "ADMIN" && (
+      {["OPEN", "ASSIGNED"].includes(x.state) && isAdmin(staff.kind) && (
         <button
           onClick={() => {
             const id = prompt("受理人账号编号");
@@ -712,13 +700,13 @@ function TicketActions({
           />
         </Form>
       )}
-      {x.state === "REVIEW" && role("REVIEWER") && staff.id !== x.handler && (
+      {x.state === "REVIEW" && staff.id !== x.handler && (
         <>
           <button onClick={() => send("approve")}>复核通过</button>
           <button onClick={() => reason("reject")}>退回</button>
         </>
       )}
-      {x.state === "APPROVED" && role("PUBLISHER") && (
+      {x.state === "APPROVED" && (
         <button onClick={() => send("publish")}>发布答复</button>
       )}
       {x.state === "ANSWERED" && x.publisher === staff.id && (

@@ -1,6 +1,6 @@
 import { useRef, useState } from "react";
 import { ArrowUpRight, ArrowLeft, ArrowRight, TrendingUp, Sparkles, TicketPercent } from "lucide-react";
-import { api, date, flash, Head, key, refresh, Row, useData, useMe, yuan } from "./shared";
+import { api, date, flash, Head, isAdmin, key, refresh, Row, useData, useMe, yuan } from "./shared";
 import "./discovery.css";
 
 export function HotProducts() {
@@ -111,7 +111,8 @@ const state: Row = {
 export function Credits() {
   const me = useMe();
   const data = useData<Row>("/api/credits", {}, 5000);
-  const coupons = useData("/api/me/coupons").filter(
+  const unlimited = data.unlimited ?? isAdmin(me.kind);
+  const coupons = useData(unlimited ? "" : "/api/me/coupons").filter(
     (c) => c.category === "AI决策套餐" && c.state === "AVAILABLE",
   );
   const [coupon, choose] = useState("");
@@ -146,19 +147,22 @@ export function Credits() {
   }
   return (
     <>
-      <Head title="决策额度" sub="每完成一次选购决策使用 1 次。当前为体验套餐，模拟支付不会真实扣款。">
-        <a className="button" href="#offers">
-          去领券
-        </a>
+      <Head
+        title="决策额度"
+        sub={unlimited
+          ? "管理权限生效期间，使用选购助手不会扣减原有额度。"
+          : "每完成一次选购决策使用 1 次。当前为体验套餐，模拟支付不会真实扣款。"}
+      >
+        {!unlimited && <a className="button" href="#offers">去领券</a>}
       </Head>
       <div className="credit-wallet panel row between">
         <div>
           <div className="row">
             <Sparkles size={18} /> 我的决策额度
           </div>
-          <h2>可用 {data.available ?? "…"} 次</h2>
+          <h2>{unlimited ? "不限次数" : `可用 ${data.available ?? "…"} 次`}</h2>
         </div>
-        <label>
+        {!unlimited && <label>
           <span className="row">
             <TicketPercent size={17} /> 套餐抵扣券
           </span>
@@ -170,9 +174,9 @@ export function Credits() {
               </option>
             ))}
           </select>
-        </label>
+        </label>}
       </div>
-      <div className="grid three credit-plans">
+      {!unlimited && <div className="grid three credit-plans">
         {data.plans?.map((p: Row) => {
           const ok = !selected || p.cents >= selected.threshold_cents;
           const amount = Math.max(0, p.cents - ((ok && selected?.discount) || 0));
@@ -190,7 +194,7 @@ export function Credits() {
             </div>
           );
         })}
-      </div>
+      </div>}
       <Head title="套餐订单" sub="待支付订单保留 15 分钟，超时自动关闭并释放优惠券。" />
       {!data.orders?.length && <small>暂无套餐订单</small>}
       {data.orders?.map((o: Row) => (
@@ -215,7 +219,7 @@ export function Credits() {
           )}
         </div>
       ))}
-      <Head title="额度明细" sub="新账户初始可用 3 次，展示最近 50 条记录。" />
+      <Head title="额度明细" sub={unlimited ? "展示最近 50 条额度变动记录。" : "新账户初始可用 3 次，展示最近 50 条记录。"} />
       {data.ledger?.length === 0 && <small>还没有额度变动记录</small>}
       {data.ledger?.map((x: Row) => (
         <div className="line" key={x.id}>

@@ -75,12 +75,12 @@ def until(fn, timeout=20):
 
 
 class Client:
-    def __init__(self, name=None):
+    def __init__(self, account_env=None):
         self.http = httpx.Client(
             base_url=base, trust_env=False, headers={"X-PB-Request": "1"}, timeout=12
         )
-        if name:
-            self.post("/api/auth/login", username=name, password=os.environ["PB_DEMO"])
+        if account_env:
+            self.post("/api/auth/login", username=os.environ[account_env], password=os.environ[account_env + "_PASSWORD"])
 
     def call(self, method, url, data=None, expect=None, req=None):
         r = self.http.request(

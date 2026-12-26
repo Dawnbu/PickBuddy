@@ -15,6 +15,8 @@ import {
   go,
   refresh,
   useMe,
+  RoleBadge,
+  isAdmin,
   Toggle,
   Link,
   useCategories,
@@ -89,7 +91,7 @@ export function Community() {
         {rows.map((p) => (
           <a href={"#post/" + p.id} className="panel story" key={p.id}>
             <small>
-              {p.nickname} · {p.verified ? "购后评价" : p.relation}
+              {p.nickname} <RoleBadge kind={p.author_role} /> · {p.verified ? "购后评价" : p.relation}
             </small>
             <h3>{p.title}</h3>
             <p>{p.body}</p>
@@ -122,7 +124,7 @@ export function Post({ id }: { id: string }) {
       </small>
       <h2>{p.title}</h2>
       <div className="row">
-        <b>{p.nickname}</b>
+        <b>{p.nickname}</b><RoleBadge kind={p.author_role} />
         <Toggle type="author" label="关注作者" id={p.uid} />
       </div>
       <p className="prose">{p.body}</p>
@@ -163,7 +165,7 @@ export function Post({ id }: { id: string }) {
         >
           举报
         </button>
-        {me.kind === "ADMIN" && (
+        {isAdmin(me.kind) && (
           <button
             onClick={() => {
               const reason = prompt("屏蔽原因");
@@ -184,7 +186,7 @@ export function Post({ id }: { id: string }) {
       <h3>讨论 · {p.comments}</h3>
       {p.replies.map((x: Row) => (
         <p key={x.id}>
-          <b>{x.nickname}</b>　{x.body}
+          <b>{x.nickname}</b> <RoleBadge kind={x.author_role} />　{x.body}
         </p>
       ))}
       <Form cls="row" run={(v) => act("/api/community/posts/" + id + "/comments", v)} submit="发布评论">
@@ -262,25 +264,25 @@ export function Write({ id, params }: { id: string; params: URLSearchParams }) {
     </div>
   );
 }
-export function Login() {
+export function Login({ admin = false }: { admin?: boolean }) {
   const [mode, set] = useState("login");
   return (
     <div className="panel login">
       <Head
-        title={mode === "login" ? "登录 PickBuddy" : mode === "register" ? "创建账号" : "重置密码"}
-        sub="本地体验环境 · 请使用独立的测试密码"
+        title={admin ? "平台管理登录" : mode === "login" ? "登录 PickBuddy" : mode === "register" ? "创建账号" : "重置密码"}
+        sub={admin ? "仅限管理员和超级管理员" : undefined}
       />
       <Form
         key={mode}
         submit={mode === "login" ? "登录" : mode === "register" ? "注册并登录" : "恢复访问"}
         run={async (v) => {
-          const result = await api("/api/auth/" + mode, { ...v, consent: v.consent === "on" });
+          const result = await api("/api/auth/" + (admin ? "admin-login" : mode), { ...v, consent: v.consent === "on" });
           if (result.recovery) alert("请单独保存一次性恢复码，重置密码时需要它。\n" + result.recovery);
           if (mode === "recover") {
             set("login");
             return;
           }
-          const dest = sessionStorage.next || "#home";
+          const dest = admin ? location.hash : sessionStorage.next || "#home";
           delete sessionStorage.next;
           location.replace(dest);
           refresh();
@@ -304,7 +306,7 @@ export function Login() {
           </label>
         )}
       </Form>
-      <div className="row actions">
+      {admin ? <a href="#home">返回首页</a> : <div className="row actions">
         {Object.entries({ login: "返回登录", register: "注册账号", recover: "忘记密码" })
           .filter(([k]) => k !== mode)
           .map(([k, v]) => (
@@ -312,7 +314,7 @@ export function Login() {
               {v}
             </button>
           ))}
-      </div>
+      </div>}
     </div>
   );
 }
@@ -352,10 +354,12 @@ export function Account({ tab = "profile" }: { tab?: string }) {
           </a>
         ))}
         {me.online ? <a href="#credits">决策额度与订单</a> : <a href="#merchant">商家工作台</a>}
-        {me.kind === "ADMIN" && <a href="#admin">平台管理</a>}
+        {isAdmin(me.kind) && <a href="#admin">平台管理</a>}
       </aside>
       <div>
-        <Head title={tabs[tab]} sub={me.nickname + " · 用户编号 " + me.id} />
+        <Head title={tabs[tab]} sub={me.nickname + " · 用户编号 " + me.id}>
+          <RoleBadge kind={me.kind} />
+        </Head>
         {tab === "profile" && (
           <div className="panel">
             <Form cls="row" submit="修改昵称" run={(v) => act("/api/me", v, "PATCH")}>

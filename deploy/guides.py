@@ -126,7 +126,7 @@ with pymysql.connect(
 ) as db:
     cursor = db.cursor()
     if not cursor.execute(
-        "SELECT 1 FROM account WHERE id=1 AND username='buyer' AND sample=1"
+        "SELECT 1 FROM account WHERE id=1 AND username=%s AND sample=1", (os.environ["PB_TEST_CUSTOMER"],)
     ):
         raise SystemExit
     for i, (item, title, paragraphs) in enumerate(guides):

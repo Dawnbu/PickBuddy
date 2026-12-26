@@ -6,9 +6,11 @@ Set-Location -LiteralPath $root
 $run=Join-Path $root '.runtime/v04'
 New-Item -Path $run -ItemType Directory -Force | Out-Null
 $env:PYTHON_DOTENV_DISABLED='1'
+$keyDir = if ($env:PB_PRIVATE_ENV) { Split-Path $env:PB_PRIVATE_ENV } else { $run }
+$modelEnv = @($rootEnv, $env:PB_PRIVATE_ENV) | Where-Object { $_ -and (Test-Path -LiteralPath $_) }
 # The per-installation profile key must survive rebuilds. Never rotate it implicitly.
 if (!$env:PROFILE_MASTER_KEY) {
-    $keyPath=Join-Path $run 'profiles.key'
+    $keyPath=Join-Path $keyDir 'profiles.key'
     if (!(Test-Path -LiteralPath $keyPath)) {
         $bytes=[byte[]]::new(32)
         [Security.Cryptography.RandomNumberGenerator]::Fill($bytes)
@@ -46,7 +48,7 @@ docker info --format '{{.ServerVersion}}' 2>$null
 if($LASTEXITCODE -ne 0){docker desktop start; Confirm-ExecutableResult 'Docker Desktop'}
 $containerApps = !$HostApps -and !$Second
 if ($containerApps -and !$env:PROFILE_MASTER_KEY -and
-    (!(Test-Path .env) -or !(Select-String -Quiet -Path .env -Pattern '^PROFILE_MASTER_KEY=.+'))) {
+    (!$modelEnv -or !(Select-String -Quiet -LiteralPath $modelEnv -Pattern '^PROFILE_MASTER_KEY=.+'))) {
     $env:PROFILE_MASTER_KEY=[IO.File]::ReadAllText($keyPath).Trim()
 }
 if($Rebuild -or !$containerApps){& ./deploy/stop.ps1 -AppsOnly}
@@ -82,15 +84,6 @@ if (!$containerApps) {
     Start-MarketProcess 'market' 'java' "-XX:ActiveProcessorCount=4 -Xmx420m -jar $jar" $root
 }
 Wait-MarketService 'http://127.0.0.1:8027/api/health'
-if(!$NoSeed){
-    & $python deploy/seed.py
-    Confirm-ExecutableResult 'seed'
-    & $python deploy/guides.py
-    Confirm-ExecutableResult 'guides'
-    & $python deploy/assortment.py
-    Confirm-ExecutableResult 'assortment'
-    [IO.File]::WriteAllText("$run/accounts.md","# PickBuddy 0.4 · 本地体验账号`n`n[打开商城](http://127.0.0.1:8027/#login)`n`n- 消费者 buyer`n- 商家 merchant`n- 运营 owner`n`n以上账号的初始密码为 $env:PB_DEMO`n`n仅供本机演示，不要分享此文件或 deploy/.env。")
-}
 if ($containerApps) {
     Write-Host 'PickBuddy http://127.0.0.1:8027/'
     return
@@ -100,13 +93,13 @@ if(!$env:PB_MODELS -and (Test-Path -LiteralPath "$run/local-model.json")){
     $modelConfig=Get-Content -LiteralPath "$run/local-model.json" -Raw|ConvertFrom-Json
     $server=Join-Path $run 'llama-b13678/llama-server.exe'
     if((Test-Path -LiteralPath $server -PathType Leaf) -and $modelConfig.model -like '*.gguf' -and (Test-Path -LiteralPath $modelConfig.model -PathType Leaf)){
-        if(!(Test-Path -LiteralPath "$run/inference.key")){
-            [IO.File]::WriteAllText("$run/inference.key",[Guid]::NewGuid().ToString('N'))
+        if(!(Test-Path -LiteralPath "$keyDir/inference.key")){
+            [IO.File]::WriteAllText("$keyDir/inference.key",[Guid]::NewGuid().ToString('N'))
         }
-        $env:PB_MODEL_TOKEN=[IO.File]::ReadAllText("$run/inference.key").Trim()
+        $env:PB_MODEL_TOKEN=[IO.File]::ReadAllText("$keyDir/inference.key").Trim()
         $env:PB_MODEL_PORT='18431'
         $env:PB_MODELS='Qwen3-4B'
-        Start-MarketProcess 'inference' $server ('--host 127.0.0.1 --port 18431 --alias Qwen3-4B --offline --no-webui --no-slots --no-mmproj --ctx-size 4096 --parallel 1 --cache-ram 0 --threads 4 --chat-template chatml --reasoning off --reasoning-format none --sleep-idle-seconds 180 --api-key-file "'+$run+'/inference.key" -m "'+$modelConfig.model+'"') $root
+        Start-MarketProcess 'inference' $server ('--host 127.0.0.1 --port 18431 --alias Qwen3-4B --offline --no-webui --no-slots --no-mmproj --ctx-size 4096 --parallel 1 --cache-ram 0 --threads 4 --chat-template chatml --reasoning off --reasoning-format none --sleep-idle-seconds 180 --api-key-file "'+$keyDir+'/inference.key" -m "'+$modelConfig.model+'"') $root
     }
 }
 Start-MarketProcess 'agent' $python '-u -m uvicorn market.api:app --host 127.0.0.1 --port 8041 --no-access-log' "$root/pickbuddy-agent"

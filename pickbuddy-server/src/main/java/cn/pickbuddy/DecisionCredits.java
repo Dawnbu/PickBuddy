@@ -27,20 +27,24 @@ class DecisionCredits {
   }
 
   @GetMapping("/api/credits")
-  Object account() {
+  Map<String, Object> account() {
     long user = uid();
     require(ONLINE, 404, "当前未开放额度套餐");
-    ensure(user);
-    return Map.of(
-      "plans",
-      PLANS,
-      "available",
-      db.num("SELECT available FROM decision_balance WHERE uid=?", user),
-      "orders",
-      db.list("SELECT id,units,amount,state,created_at,deadline FROM decision_order WHERE uid=? ORDER BY created_at DESC LIMIT 50", user),
-      "ledger",
-      db.list("SELECT id,units,state,created_at FROM decision_ledger WHERE uid=? ORDER BY created_at DESC LIMIT 50", user)
-    );
+    boolean unlimited = Access.admin();
+    var result = new LinkedHashMap<String, Object>();
+    result.put("unlimited", unlimited);
+    result.put("plans", unlimited ? List.of() : PLANS);
+    if (!unlimited) {
+      ensure(user);
+      result.put("available", db.num("SELECT available FROM decision_balance WHERE uid=?", user));
+    }
+    result.put("orders", db.list(
+      "SELECT id,units,amount,state,created_at,deadline FROM decision_order WHERE uid=? ORDER BY created_at DESC LIMIT 50", user
+    ));
+    result.put("ledger", db.list(
+      "SELECT id,units,state,created_at FROM decision_ledger WHERE uid=? ORDER BY created_at DESC LIMIT 50", user
+    ));
+    return result;
   }
 
   @PostMapping("/api/credits/orders")
@@ -53,7 +57,7 @@ class DecisionCredits {
       .orElseThrow(() -> new IllegalArgumentException("套餐无效"));
     String coupon = b.hasNonNull("couponId") ? str(b, "couponId", 32) : null;
     return db.atomic(() -> {
-      db.one("SELECT id FROM account WHERE id=? FOR UPDATE", user);
+      var account = db.one("SELECT kind FROM account WHERE id=? FOR UPDATE", user);
       var prior = db.find("SELECT id,units,amount,coupon_id,state,created_at,deadline FROM decision_order WHERE uid=? AND req=?", user, requestKey(key));
       if (prior != null) {
         check(
@@ -63,6 +67,7 @@ class DecisionCredits {
         );
         return prior;
       }
+      check(!Access.adminKind(account.path("kind").asText()), "当前账号不限次数，无需购买套餐");
       String oid = id();
       int amount = plan.cents();
       if (coupon != null) {
@@ -151,7 +156,11 @@ class DecisionCredits {
   }
 
   // A reply continues the original hold even though the runtime assigns a fresh run ID.
-  void reserve(long user, String rid, String old, boolean reply) {
+  void reserve(long user, String role, String rid, String old, boolean reply) {
+    if (Access.adminKind(role)) {
+      settle(old, false);
+      return;
+    }
     if (
       reply &&
       db.exec("UPDATE decision_ledger SET rid=? WHERE rid=? AND uid=? AND state='HELD'", rid, old, user) == 1

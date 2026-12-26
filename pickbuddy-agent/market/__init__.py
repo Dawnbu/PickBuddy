@@ -12,6 +12,9 @@ def load_models():
     if os.getenv("PB_DISABLE_MODEL_ENV") == "1":
         return
     cfg = dotenv_values(Path(__file__).resolve().parents[2] / ".env", interpolate=False)
+    path = os.getenv("PB_PRIVATE_ENV") or cfg.get("PB_PRIVATE_ENV")
+    if path:
+        cfg = {**dotenv_values(path, interpolate=False), **cfg}
     allow = {
         "PROFILE_MASTER_KEY",
         "MODEL_BASE_URL",
