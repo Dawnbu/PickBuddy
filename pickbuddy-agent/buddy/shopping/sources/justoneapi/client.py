@@ -28,7 +28,7 @@ def configured():
     return bool(os.getenv("JUSTONEAPI_TOKEN", "").strip())
 
 
-async def request(path, charge, **params):
+async def request(path, charge, *, policy=None, **params):
     token = os.environ["JUSTONEAPI_TOKEN"].strip()
 
     async def fetch():
@@ -60,7 +60,7 @@ async def request(path, charge, **params):
         return code, payload.get("data")
 
     try:
-        (code, data), _ = await GATE.execute(fetch, lambda _: charge())
+        (code, data), _ = await GATE.execute(fetch, lambda _: charge(), policy)
     except ToolFault as exc:
         if isinstance(exc.__context__, Stop):
             raise exc.__context__ from None

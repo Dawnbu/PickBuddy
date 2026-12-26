@@ -1,3 +1,4 @@
+import { HotProducts } from "./discovery";
 import { Purchase, Saved } from "./decisions";
 import { Models } from "./models";
 import { Memory } from "./memory";
@@ -24,6 +25,7 @@ import {
 import { label } from "./commerce";
 
 export function Community() {
+  const me = useMe();
   const { cats } = useCategories();
   const [cat, set] = useState(""),
     [sort, change] = useState("latest"),
@@ -46,8 +48,9 @@ export function Community() {
           写一篇笔记
         </a>
       </Head>
+      {me.online && <HotProducts/>}
       <div className="row between filters">
-        <div className="tabs categories">
+        <div className="tabs categories community-categories">
           {["", ...cats].map((x) => (
             <button
               className={cat === x ? "chosen" : ""}
@@ -123,7 +126,7 @@ export function Post({ id }: { id: string }) {
         <Toggle type="author" label="关注作者" id={p.uid} />
       </div>
       <p className="prose">{p.body}</p>
-      {p.listing_id && (
+      {p.listing_id && !me.online && (
         <div className="line">
           <Link to={"item/" + p.listing_id}>
             {p.brand} {p.model} · {p.spec}
@@ -191,6 +194,7 @@ export function Post({ id }: { id: string }) {
   );
 }
 export function Write({ id, params }: { id: string; params: URLSearchParams }) {
+  const me = useMe();
   const rows = useData(id ? "/api/community/mine" : ""),
     p = rows.find((x) => x.id === +id);
   const order = params.get("order"),
@@ -217,7 +221,7 @@ export function Write({ id, params }: { id: string; params: URLSearchParams }) {
                 "/api/community/posts",
                 {
                   ...v,
-                  listingId: +v.listingId,
+                  listingId: me.online ? p?.listing_id || 0 : +v.listingId,
                   draft: v.status === "draft",
                   id: p?.id,
                   version: p?.version,
@@ -238,10 +242,10 @@ export function Write({ id, params }: { id: string; params: URLSearchParams }) {
         />
         {!order && (
           <>
-            <label>
+            {!me.online && <label>
               关联商品编号（选填）
               <input type="number" name="listingId" defaultValue={p?.listing_id || item || ""} />
-            </label>
+            </label>}
             <select name="relation" defaultValue={p?.relation}>
               <option>无利益关系</option>
               <option>自费购入</option>
@@ -296,7 +300,7 @@ export function Login() {
         {mode === "register" && (
           <label className="row">
             <input name="consent" type="checkbox" />
-            允许站内助手使用对话和券包进行研究
+            允许助手使用对话进行选购研究，联网模式会向商品检索服务和专业搜索服务提交检索词
           </label>
         )}
       </Form>
@@ -336,16 +340,18 @@ export function Account({ tab = "profile" }: { tab?: string }) {
         personal: "/api/personal",
       } as Row
     )[tab] ?? "/api/me/" + tab;
-  const rows = useData(url);
+  const data = useData(url);
+  const rows = tab === "coupons" ? data.filter(c => (c.category === "AI决策套餐") === !!me.online)
+    : tab === "reactions" && me.online ? data.filter(x => !["favorite", "shop"].includes(x.kind)) : data;
   return (
     <div className="split">
       <aside>
-        {Object.entries(tabs).map(([k, v]) => (
+        {Object.entries(tabs).filter(([k]) => !me.online || k !== "tracking").map(([k, v]) => (
           <a href={"#me/" + k} className={tab === k ? "chosen" : ""} key={k}>
             {v}
           </a>
         ))}
-        <a href="#merchant">商家工作台</a>
+        {me.online ? <a href="#credits">决策额度与订单</a> : <a href="#merchant">商家工作台</a>}
         {me.kind === "ADMIN" && <a href="#admin">平台管理</a>}
       </aside>
       <div>
@@ -355,7 +361,7 @@ export function Account({ tab = "profile" }: { tab?: string }) {
             <Form cls="row" submit="修改昵称" run={(v) => act("/api/me", v, "PATCH")}>
               <input name="nickname" defaultValue={me.nickname} required />
             </Form>
-            <p>站内研究授权 · {me.consent ? "已开启" : "未开启"}</p>
+            <p>选购研究授权 · {me.consent ? "已开启" : "未开启"}</p>
             <button
               onClick={() => {
                 if (

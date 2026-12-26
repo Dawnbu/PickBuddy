@@ -1,5 +1,6 @@
 """The existing Coordinator/child-task runtime with five read-only market tools."""
 
+import asyncio
 import re
 import time
 
@@ -12,7 +13,7 @@ from buddy.agent.runtime import Runtime
 from buddy.agent.transient import Transient
 from buddy.shopping.tools import PRODUCT, REVIEW, ROOT, permissions
 
-from . import models, planning, preferences, tracing
+from . import discovery, models, planning, preferences, product_sources, tracing
 from .criteria import budget, specs, topic
 from .criteria import category as category
 from .memory import Conversation, history
@@ -58,7 +59,28 @@ class Market:
         )
         self.models = []
         self.related = set()
-        if not self.external and not self.ref:
+        self.online = request.get("online", False)
+        self.routes = request.get("routes", [])
+        self.web_enabled = request.get("web_enabled", False)
+        self.snapshots, self.studied = {}, []
+        self.product_attempted = False
+        self.web_hits, self.source_errors = None, []
+        local_only = bool(re.search("只看社区|只看口碑|只查站内|不联网", self.q))
+        self.technical = (
+            self.online
+            and bool(discovery.TECH.search(self.q))
+            and not local_only
+        )
+        if self.online:
+            self.external = False
+            self.ref = 0
+            self.cat = category(self.q)
+            if local_only or (
+                (self.technical or discovery.REVIEWS.search(self.q))
+                and not discovery.SHOP.search(self.q)
+            ):
+                self.only_knowledge = True
+        elif not self.external and not self.ref:
             names = self.names = java.get("catalog/models").raise_for_status().json()
             self.cat, self.sub, self.term = topic(self.q, names)
             brands = {
@@ -123,13 +145,28 @@ class Market:
         return bool(self.ref or self.models or self.only_knowledge)
 
     def missing_jobs(self, r, n):
+        if self.online and not r.get("memory_command"):
+            jobs = {}
+            if (
+                self.technical
+                or self.only_knowledge
+                or discovery.REVIEWS.search(self.q)
+            ) and "search_reviews" not in self.visited:
+                jobs[REVIEW] = "查站内体验和所需专业资料"
+            if (
+                not self.only_knowledge
+                and (self.cat or discovery.SHOP.search(self.q) or "://" in self.q)
+                and "search_products" not in self.visited
+            ):
+                jobs[PRODUCT] = "提取商品关键词，调用商品工具并核实候选参考价"
+            return jobs
         return {}
 
     def delegate(self, r, a):
         return planning.delegate(self, a)
 
     def instruction(self, role, r):
-        return planning.instruction(role)
+        return planning.instruction(role, self.online, self.web_enabled)
 
     def context(self, r, t):
         return planning.context(self, r, t)
@@ -202,6 +239,38 @@ class Market:
         def include(p):
             return not args["ids"] or str(p["id"]) in args["ids"]
 
+        if self.online and tool == "search_products":
+            if self.only_knowledge:
+                raise ValueError("本轮只查资料")
+            # A timed-out thread may still be running when the runtime retries.
+            if self.product_attempted:
+                return self.candidates
+            timeout = (
+                r.get("agent", {})
+                .get("tool_policies", {})
+                .get("search_products", {})
+                .get("timeout", 30)
+            )
+
+            async def lookup():
+                async with asyncio.timeout(max(0.001, timeout - 0.5)):
+                    return await discovery.products(self, query)
+
+            self.product_attempted = True
+            try:
+                return asyncio.run(lookup())
+            except ValueError:
+                self.source_errors.append("商品检索参数或返回数据无效")
+                raise
+            except (discovery.Stop, discovery.httpx.HTTPError, TimeoutError) as exc:
+                reason = "请求超时" if isinstance(exc, TimeoutError) else "连接失败"
+                if isinstance(exc, discovery.Stop):
+                    reason = str(exc)
+                self.source_errors.append("外部商品查询失败，" + reason)
+                r["gaps"].append(self.source_errors[-1])
+                return []
+        if self.online and tool in ("get_product_detail", "calculate_offers"):
+            return [p for p in self.candidates if include(p)]
         if tool == "search_products":
             return self.choose(
                 catalog(category=args["category"], listingId=self.ref, uid=self.uid),
@@ -226,12 +295,25 @@ class Market:
                 post = referenced(self.article, query)
                 if post:
                     hits = [post] + [x for x in hits if x["id"] != post["id"]]
+            if self.technical and not self.web_enabled and self.web_hits is None:
+                self.web_hits = []
+                r["gaps"].append("专业联网搜索已关闭，仅可参考站内资料")
+            if self.technical and self.web_enabled:
+                if self.web_hits is None:
+                    self.web_hits = []
+                    try:
+                        self.web_hits = discovery.technical(query or self.q)
+                    except (discovery.Stop, discovery.httpx.HTTPError, ValueError):
+                        self.source_errors.append("专业资料搜索不可用")
+                        r["gaps"].append(self.source_errors[-1])
+                hits += self.web_hits
             return hits
         if tool == "get_review_detail":
             return [
                 p
                 for p in self.hits
-                if include(p) and read_post(p["postId"], p["version"])
+                if include(p)
+                and ("postId" not in p or read_post(p["postId"], p["version"]))
             ]
         raise PermissionError()
 
@@ -249,6 +331,8 @@ class Market:
         }.get(tool)
         if attr:
             setattr(self, attr, items)
+        if self.online and tool in ("get_product_detail", "calculate_offers"):
+            self.studied.extend(p["id"] for p in items if p["id"] not in self.studied)
         rows = [planning.brief(x) for x in items]
         t["observations"].append(dict(tool=tool, result=rows, args=info["args"]))
         r["evidence"].update({str(row["id"]): row for row in rows})
@@ -259,6 +343,11 @@ class Market:
 
 GATES = {name: Gate(Policy.load()) for tools in permissions.values() for name in tools}
 SAVED = (
+    "product_attempted",
+    "snapshots",
+    "studied",
+    "web_hits",
+    "source_errors",
     "grants",
     "cat",
     "sub",
@@ -395,7 +484,8 @@ class RunStore(Transient):
         self.state["clock"] = time.time()
         self.trace = x["trace"]
         for key in SAVED:
-            setattr(m, key, x["market"][key])
+            if key in x["market"]:
+                setattr(m, key, x["market"][key])
         m.memory.avoid = set(x["avoid"])
         m.memory.no_in_ear = x["no_in_ear"]
         m.memory.forget = x["forget"]
@@ -415,6 +505,7 @@ def active(c):
     config = row["settings"] if row else defaults()
     if not row or row["version"] == 1:
         config = defaults()
+        config["tool_policies"]["search_products"]["timeout"] = 30
         override = c.execute("SELECT options FROM settings WHERE uid=0").fetchone()
         if override:
             config["limits"]["tools"] = min(
@@ -435,11 +526,15 @@ async def research(b, interrupted=False):
         options = dict(models.options(c, r["uid"]), model=ref)
         epoch, old = history(c, r, options)
         version = active(c)
+        if r.get("online"):
+            r["routes"] = product_sources.routes(c)
+            r["web_enabled"] = discovery.web_enabled(c)
         cp = c.execute(
             "SELECT * FROM agent_checkpoint WHERE rid=%s AND uid=%s AND sid=%s",
             (rid, r["uid"], r["sid"]),
         ).fetchone()
     market = Market(r, "")
+    r.pop("routes", None)
     market.display_model = choices["labels"].get(ref, "未配置")
     market.memory = Conversation(market, r, options, epoch, old)
     config = version["config"]
@@ -487,6 +582,17 @@ async def research(b, interrupted=False):
     answer = state["result"] or dict(
         text=state.get("question") or (state["gaps"] or ["研究未完成，请重试。"])[-1]
     )
+    if market.online and state["state"] == "Completed":
+        if market.source_errors and (
+            (market.product_attempted and not market.snapshots)
+            or not (market.products or market.sources)
+        ):
+            store.stop(
+                rid, "Failed", market.source_errors[0], code="SOURCE_UNAVAILABLE"
+            )
+            answer = {"text": market.source_errors[0]}
+        else:
+            answer["_observed"] = discovery.observations(market)
     answer.update(
         grants=market.grants,
         engine=market.display_model,

@@ -1,4 +1,4 @@
-param([switch]$Rebuild,[switch]$Second,[switch]$NoSeed)
+param([switch]$Rebuild,[switch]$Second,[switch]$NoSeed,[switch]$HostApps)
 $ErrorActionPreference='Stop'
 $root=Split-Path $PSScriptRoot
 Set-Location -LiteralPath $root
@@ -44,9 +44,12 @@ function Start-MarketProcess($Name,$Executable,$Arguments,$WorkingDirectory){
 }
 docker info --format '{{.ServerVersion}}' 2>$null
 if($LASTEXITCODE -ne 0){docker desktop start; Confirm-ExecutableResult 'Docker Desktop'}
-docker compose -f deploy/compose.yaml up -d --wait --wait-timeout 180
-Confirm-ExecutableResult 'infrastructure'
-if($Rebuild){& ./deploy/stop.ps1 -AppsOnly}
+$containerApps = !$HostApps -and !$Second
+if ($containerApps -and !$env:PROFILE_MASTER_KEY -and
+    (!(Test-Path .env) -or !(Select-String -Quiet -Path .env -Pattern '^PROFILE_MASTER_KEY=.+'))) {
+    $env:PROFILE_MASTER_KEY=[IO.File]::ReadAllText($keyPath).Trim()
+}
+if($Rebuild -or !$containerApps){& ./deploy/stop.ps1 -AppsOnly}
 if($Rebuild -or !(Test-Path $python)){
     uv sync --project pickbuddy-agent --frozen
     Confirm-ExecutableResult 'uv'
@@ -63,9 +66,21 @@ if($Rebuild -or !(Test-Path $jar)){
     mvn.cmd -B -ntp -gs deploy/settings.xml -s deploy/settings.xml "-Dmaven.repo.local=$HOME\.m2\repository" -f pickbuddy-server/pom.xml package
     Confirm-ExecutableResult 'maven'
 }
-$env:PB_CANAL='on'
-$env:PB_PORT='8027'
-Start-MarketProcess 'market' 'java' "-XX:ActiveProcessorCount=4 -Xmx420m -jar $jar" $root
+if ($containerApps) {
+    if ($Rebuild) {
+        docker compose build agent
+        Confirm-ExecutableResult 'agent build'
+    }
+    docker compose up -d --wait --wait-timeout 180
+} else {
+    docker compose -f deploy/compose.yaml up -d --wait --wait-timeout 180
+}
+Confirm-ExecutableResult 'compose'
+if (!$containerApps) {
+    $env:PB_CANAL='on'
+    $env:PB_PORT='8027'
+    Start-MarketProcess 'market' 'java' "-XX:ActiveProcessorCount=4 -Xmx420m -jar $jar" $root
+}
 Wait-MarketService 'http://127.0.0.1:8027/api/health'
 if(!$NoSeed){
     & $python deploy/seed.py
@@ -75,6 +90,10 @@ if(!$NoSeed){
     & $python deploy/assortment.py
     Confirm-ExecutableResult 'assortment'
     [IO.File]::WriteAllText("$run/accounts.md","# PickBuddy 0.4 · 本地体验账号`n`n[打开商城](http://127.0.0.1:8027/#login)`n`n- 消费者 buyer`n- 商家 merchant`n- 运营 owner`n`n以上账号的初始密码为 $env:PB_DEMO`n`n仅供本机演示，不要分享此文件或 deploy/.env。")
+}
+if ($containerApps) {
+    Write-Host 'PickBuddy http://127.0.0.1:8027/'
+    return
 }
 # Optional, machine-local GGUF. No credentials or local paths in the repository.
 if(!$env:PB_MODELS -and (Test-Path -LiteralPath "$run/local-model.json")){

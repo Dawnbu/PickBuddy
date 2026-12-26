@@ -21,10 +21,35 @@ import {
 } from "./shared";
 import { OrderBox, label } from "./commerce";
 const money = (s: string) => Math.round(+s * 100);
+function SourceSettings({sources,technical}: {sources: Row[],technical:boolean}) {
+  return <section className="panel source-settings">
+    <h2>商品工具管理</h2>
+    <p>每个平台选择数据源。配置对新任务生效，密钥只在服务端设置。</p>
+    {sources.map(s => <Form key={[s.id,s.enabled,s.limit].join("-")} submit="保存数据源"
+      run={v => act("/api/ai/config",{action:"source",id:s.id,enabled:v.enabled==="on",limit:Number(v.limit)})}>
+      <div className="row between">
+        <div className="row"><h3>{s.label} · {s.provider}</h3><span className={"source-state" + (s.enabled && s.configured ? " active" : "")}>{!s.enabled ? "已关闭" : s.configured ? "已启用" : "缺少凭据"}</span></div>
+        <small>{s.credential} · {s.configured ? "已配置，未核验余额" : "未配置"}</small>
+      </div>
+      <div className="row">
+        <label><input type="checkbox" name="enabled" defaultChecked={s.enabled}/> 启用</label>
+        <label>候选上限 <input type="number" name="limit" min="1" max="10" required defaultValue={s.limit}/></label>
+      </div>
+      <small>搜索 <code>{s.endpoints.search}</code>　详情 <code>{s.endpoints.detail}</code></small>
+    </Form>)}
+    <hr/>
+    <div className="row between">
+      <div><b>专业资料 Web Search</b><p>只用于技术资料，用户口碑始终只查社区。开启后可能产生搜索费用。</p></div>
+      <button onClick={()=>act("/api/ai/config",{action:"technical",enabled:!technical})}>{technical?"关闭专业搜索":"开启专业搜索"}</button>
+    </div>
+  </section>;
+}
+
 function campaign(url: string) {
   return (
     <details className="panel">
       <summary>新建优惠券或秒杀</summary>
+      {url.startsWith("/api/admin/") && <p>发放套餐券时请选择限量券，限用品类填写「AI决策套餐」，商品编号留空。</p>}
       <Form
         run={(v) =>
           act(url, {
@@ -75,7 +100,7 @@ const ops: Row = {
   research: "会话排查",
   ...traceTabs,
   cases: "失败任务",
-  config: "Agent 配置与队列",
+  config: "Agent 配置与工具管理",
   lab: "评测中心",
 };
 const merchant: Row = {
@@ -377,6 +402,7 @@ export function Desk({ admin = false, tab }: { admin?: boolean; tab: string }) {
                 </EvalCenter>
               ) : (
                 <>
+                  {staff.online && <SourceSettings sources={rows.sources || []} technical={rows.technical}/>}
                   <AgentConfigs />
                   <details>
                     <summary>工具治理与任务队列</summary>
@@ -806,14 +832,14 @@ function Research() {
           ))}
           {detail.products.map((p: Row) => (
             <p key={p.id}>
-              当时报价 <Link to={"item/" + p.id}>商品 #{p.id}</Link> · 版本{" "}
-              {p.version} · {yuan(p.total)}
+              {p.channel ? <>{p.channel} · SKU {p.sku} · 参考价</> :
+                <>当时报价 <Link to={"item/" + p.id}>商品 #{p.id}</Link> · 版本 {p.version}</>} · {yuan(p.total)}
             </p>
           ))}
           {detail.sources.map((s: Row, i: number) => (
             <p key={i}>
-              引用 <Link to={"post/" + s.id}>笔记 #{s.id}</Link> · 版本{" "}
-              {s.version}
+              {s.external ? <>专业资料 · {s.id}</> :
+                <>引用 <Link to={"post/" + s.id}>笔记 #{s.id}</Link> · 版本 {s.version}</>}
             </p>
           ))}
           <h3>任务与调用</h3>

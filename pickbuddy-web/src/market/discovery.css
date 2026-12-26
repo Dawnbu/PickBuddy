@@ -1,0 +1,177 @@
+.hot-list {
+  padding: 20px 22px 12px;
+  margin-bottom: 24px;
+  background: linear-gradient(110deg, #dfefe7, #eff2e4);
+  border-radius: 20px;
+  color: var(--ink);
+}
+.hot-arrows button {
+  padding: 7px;
+  border-radius: 50%;
+}
+.hot-track {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: calc((100% - 42px) / 4);
+  overflow-x: auto;
+  gap: 14px;
+  padding: 14px 0 8px;
+  scroll-snap-type: x proximity;
+  scrollbar-width: thin;
+  scrollbar-color: #aecabd transparent;
+}
+.hot-track a {
+  display: grid;
+  gap: 12px;
+  padding: 16px;
+  background: white;
+  border-radius: 14px;
+  border: 1px solid transparent;
+  scroll-snap-align: start;
+  min-width: 0;
+}
+.hot-track a:hover {
+  border-color: var(--green);
+}
+.hot-track b {
+  display: -webkit-box;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  font-size: 16px;
+  line-height: 1.45;
+  height: 2.9em;
+}
+.hot-track .rank {
+  color: var(--green);
+  font-size: 17px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+.hot-track a:first-child .rank {
+  color: #b84a17;
+}
+.hot-track strong {
+  font-size: 19px;
+  color: var(--green);
+}
+.tabs.community-categories {
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  padding-bottom: 6px;
+  scrollbar-width: thin;
+  scrollbar-color: #c5d3c9 transparent;
+}
+.community-categories button {
+  flex-shrink: 0;
+}
+.hot-detail .external-offer b {
+  font-size: 22px;
+}
+.hot-detail .external-offer strong {
+  font-size: 30px;
+}
+.hot-detail p {
+  color: var(--muted);
+  margin-top: 6px;
+}
+.credit-wallet.panel {
+  background: linear-gradient(115deg, #113f39, #146050);
+  color: #ffffff;
+  padding: 26px 30px;
+}
+.credit-wallet h2 {
+  margin-top: 10px;
+  color: #edffc5;
+  font-size: 30px;
+}
+.credit-wallet select {
+  color: var(--ink);
+  margin-top: 10px;
+  min-width: 200px;
+}
+.credit-wallet label {
+  max-width: 100%;
+}
+.credit-plans .panel {
+  display: grid;
+  gap: 10px;
+}
+.credit-plans strong {
+  font-size: 30px;
+}
+.credit-plans del {
+  color: var(--muted);
+}
+.credit-plans button {
+  margin-top: 8px;
+}
+.credit-order {
+  overflow-wrap: anywhere;
+}
+.source-settings form {
+  padding: 18px;
+  margin: 16px 0;
+  background: #f5f8f6;
+  border-radius: 14px;
+  display: grid;
+  gap: 14px;
+}
+.source-settings form button {
+  justify-self: start;
+}
+.source-settings label {
+  display: inline-flex;
+  gap: 8px;
+  align-items: center;
+}
+.source-settings code {
+  overflow-wrap: anywhere;
+}
+.source-settings .source-state {
+  padding: 4px 10px;
+  border-radius: 12px;
+  font-size: 13px;
+  background: #e6ece9;
+}
+.source-settings .source-state.active {
+  background: #d8f2df;
+  color: #11583c;
+}
+@media (max-width: 960px) {
+  .hot-track {
+    grid-auto-columns: calc(50% - 7px);
+  }
+}
+@media (max-width: 650px) {
+  .hot-list {
+    padding: 15px 14px 8px;
+  }
+  .hot-track {
+    grid-auto-columns: 87%;
+  }
+  .hot-arrows {
+    display: none;
+  }
+  .credit-wallet.panel {
+    padding: 22px;
+  }
+  .credit-wallet label,
+  .credit-wallet select {
+    width: 100%;
+    min-width: 0;
+  }
+}
+.external-offer {
+  display: grid;
+  gap: 14px;
+  overflow-wrap: anywhere;
+  align-content: start;
+}
+.external-offer .button {
+  justify-self: start;
+}
+.external-offer strong {
+  font-size: 22px;
+}

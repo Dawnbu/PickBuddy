@@ -1,3 +1,4 @@
+import { OfferCard } from "./discovery";
 import { DecisionActions } from "./decisions";
 import { approveModel, ModelList } from "./models";
 import { useState, useEffect, useRef } from "react";
@@ -24,6 +25,7 @@ export function Chat({ id, params }: { id: string; params: URLSearchParams }) {
     [q, filter] = useState(""),
     [skip, ignore] = useState(false);
   const options = useData<Row>(me.consent ? "/api/ai/profiles" : "", {});
+  const balance = useData<Row>(me.online ? "/api/credits" : "", {});
   const sessions = useData("/sessions?q=" + encodeURIComponent(q));
   const path = id ? "/sessions/" + id : "";
   const rows = useData(path ? path + "/messages" : "");
@@ -82,7 +84,7 @@ export function Chat({ id, params }: { id: string; params: URLSearchParams }) {
     refresh();
   }
   useEffect(() => {
-    if (!sent.current && text && !id && me.consent && options.labels?.[model]) {
+    if (!me.online && !sent.current && text && !id && me.consent && options.labels?.[model]) {
       sent.current = true;
       send(text).catch((e) => flash(e.message));
     }
@@ -110,7 +112,7 @@ export function Chat({ id, params }: { id: string; params: URLSearchParams }) {
         ))}
       </aside>
       <div className="chat">
-        <Head title="选购助手" sub="只读站内商品和已授权资料 · 交易需你确认">
+        <Head title="选购助手" sub={me.online ? "外部商品 · 站内口碑 · 按需核对专业资料" : "只读站内商品和已授权资料 · 交易需你确认"}>
           {id && (
             <div className="row">
               <button
@@ -134,16 +136,17 @@ export function Chat({ id, params }: { id: string; params: URLSearchParams }) {
             </div>
           )}
         </Head>
+        {me.online && <p>每次完整决策使用 1 次额度，澄清不重复计次。<a href="#credits">可用 {balance.available ?? "…"} 次 · 购买额度</a></p>}
         {!me.consent ? (
           <div className="panel">
             <p>
-              开启后，助手可使用本次需求、近期对话和券包信息核价。可在个人中心撤回。
+              开启后，助手可使用本次需求和近期对话。联网模式会向商品检索服务和专业搜索服务提交检索词。可在个人中心撤回。
             </p>
             <button
               className="primary"
               onClick={() => act("/api/me/consent", { accepted: true }, "PUT")}
             >
-              开启站内研究
+              开启选购研究
             </button>
           </div>
         ) : (
@@ -298,10 +301,10 @@ export function Chat({ id, params }: { id: string; params: URLSearchParams }) {
                     <>
                       <div className="grid three">
                         {r.answer.products.map((p: Row) => (
-                          <Card p={p} key={p.id} />
+                          p.url ? <OfferCard p={p} key={p.id}/> : <Card p={p} key={p.id} />
                         ))}
                       </div>
-                      <details>
+                      {!r.answer.products[0]?.url && <details>
                         <summary>到手价明细</summary>
                         {r.answer.products.map((p: Row) => (
                           <p key={p.id}>
@@ -310,10 +313,11 @@ export function Chat({ id, params }: { id: string; params: URLSearchParams }) {
                             {yuan(p.total)}
                           </p>
                         ))}
-                      </details>
+                      </details>}
                     </>
                   )}
                   {r.answer?.sources?.map((s: Row, j: number) => (
+                    s.url ? <p key={j}><a href={s.url} target="_blank" rel="noopener noreferrer">[{j+1}] {s.title}</a> · {s.relation}</p> :
                     <div key={j}>
                       <Link to={"post/" + s.postId}>
                         [{j + 1}] {s.title}

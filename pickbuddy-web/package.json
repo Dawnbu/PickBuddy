@@ -4,7 +4,8 @@
   "type": "module",
   "scripts": {
     "build": "tsc --noEmit && vite build",
-    "test": "playwright test market.spec.ts",
+    "test": "playwright test decisions.spec.ts",
+    "test:market": "playwright test market.spec.ts",
     "test:legacy": "playwright test admin.spec.ts selection.spec.ts live.spec.ts"
   },
   "dependencies": {

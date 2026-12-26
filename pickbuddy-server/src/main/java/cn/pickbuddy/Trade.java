@@ -133,7 +133,7 @@ class Trade {
       : db.find(
           """
           SELECT c.* FROM coupon u JOIN campaign c ON c.id=u.campaign_id WHERE u.uid=? AND u.id=?
-          AND u.state='AVAILABLE' AND c.expires>NOW(3)""" + (lock ? " FOR UPDATE" : ""),
+          AND u.state='AVAILABLE' AND COALESCE(c.category,'')<>'AI决策套餐' AND c.expires>NOW(3)""" + (lock ? " FOR UPDATE" : ""),
           user,
           coupon
         );

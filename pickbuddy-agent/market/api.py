@@ -167,10 +167,21 @@ def manage(module: str, data: dict, x_pb_service: str = Header("")):
         if module == "config":
             from buddy.agent.harness.guard import Policy
 
+            from . import discovery, product_sources
             from .research import GATES, active, permissions
 
             version = active(c)
-            if action:
+            if action == "source":
+                product_sources.update(c, cmd)
+            elif action == "technical":
+                if type(cmd.get("enabled")) is not bool:
+                    raise HTTPException(422, "请指定专业搜索开关")
+                run(
+                    """INSERT INTO tool_source(id,enabled,max_results) VALUES('web.technical',%s,4)
+                    ON CONFLICT(id) DO UPDATE SET enabled=excluded.enabled""",
+                    (cmd["enabled"],),
+                )
+            elif action:
                 if (
                     action != "budget"
                     or cmd.get("tools") not in (5, 6, 7, 8)
@@ -193,7 +204,8 @@ def manage(module: str, data: dict, x_pb_service: str = Header("")):
                 },
                 tools={name: sorted(v) for name, v in permissions.items()},
                 retrieval="BM25 + Milvus · RRF",
-                external=False,
+                sources=product_sources.settings(c),
+                technical=discovery.web_enabled(c),
                 jobs=run(
                     "SELECT channel,state,count(*) FROM inbox GROUP BY channel,state"
                 ).fetchall(),

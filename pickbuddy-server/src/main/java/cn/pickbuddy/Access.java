@@ -133,21 +133,22 @@ class Accounts {
 
   @GetMapping("/api/health")
   Object health() {
-    return Map.of("service", "pickbuddy", "version", "0.4", "db", db.num("SELECT 1"));
+    return Map.of("service", "pickbuddy", "version", DecisionCredits.ONLINE ? "0.5" : "0.4", "db", db.num("SELECT 1"));
   }
 
   @GetMapping("/api/shopping-mode")
   Object mode() {
-    return Map.of("local_sources", true, "source_mode", "marketplace");
+    return Map.of("local_sources", !DecisionCredits.ONLINE, "source_mode", DecisionCredits.ONLINE ? "discovery" : "marketplace");
   }
 
   @GetMapping("/api/me")
   Object me() {
     if (
       !(SecurityContextHolder.getContext().getAuthentication().getPrincipal() instanceof Long)
-    ) return Map.of("guest", true);
+    ) return Map.of("guest", true, "online", DecisionCredits.ONLINE);
     long uid = Access.uid();
     var user = db.one("SELECT id,username,nickname,kind,consent,sample FROM account WHERE id=?", uid);
+    user.put("online", DecisionCredits.ONLINE);
     user.put("unread", db.num("SELECT count(*) FROM notice WHERE uid=? AND seen=0", uid));
     return user;
   }

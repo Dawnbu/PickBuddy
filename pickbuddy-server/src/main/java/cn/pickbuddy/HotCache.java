@@ -123,7 +123,7 @@ class HotCache {
   }
 
   void changed(String type, long ref) {
-    if (!Set.of("listing", "campaign", "shop").contains(type)) throw new IllegalArgumentException();
+    if (!Set.of("listing", "campaign", "shop", "discovery").contains(type)) throw new IllegalArgumentException();
     long v = db.num("SELECT version FROM " + type + " WHERE id=?", ref);
     db.event("catalog.changed", obj().put("type", type).put("ref", ref).put("version", v));
   }

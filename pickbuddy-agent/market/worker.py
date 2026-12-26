@@ -22,7 +22,7 @@ def broker():
     return pika.BlockingConnection(
         pika.ConnectionParameters(
             os.getenv("PB_RABBIT", "127.0.0.1"),
-            55674,
+            int(os.getenv("PB_RABBIT_PORT", "55674")),
             credentials=pika.PlainCredentials("buddy", os.environ["PB_DB"]),
             heartbeat=40,
         )
@@ -105,7 +105,9 @@ def publish():
                                     mandatory=True,
                                 )
                                 c.execute(
-                                    "UPDATE outgoing SET sent=true,error=null WHERE id=%s",
+                                    """UPDATE outgoing SET sent=true,error=null,
+                                    payload=CASE WHEN topic='decision.observed' THEN '{}'::jsonb ELSE payload END
+                                    WHERE id=%s""",
                                     (row["id"],),
                                 )
                             except Exception as e:
@@ -208,7 +210,10 @@ def apply(c, topic, b, result):
         )
         if cancelled:
             return
+        items = answer.pop("_observed", [])
         ok = memory.save(c, run, state)
+        if items and ok and state == "Completed":
+            event(c, "decision.observed", {"uid": r["uid"], "items": items})
         if not ok:
             state = "Failed"
             c.execute("UPDATE trace SET state='Failed' WHERE rid=%s", (b["rid"],))

@@ -20,13 +20,16 @@ class Chats {
 
   final Db db;
   final RestClient agent;
+  final DecisionCredits credits;
 
   Chats(
     Db db,
+    DecisionCredits credits,
     @Value("${PB_INTERNAL}") String secret,
     @Value("${PB_AGENT:http://127.0.0.1:8041}") String base
   ) {
     this.db = db;
+    this.credits = credits;
     var f = new JdkClientHttpRequestFactory(
       HttpClient.newBuilder()
         .version(HttpClient.Version.HTTP_1_1)
@@ -110,6 +113,8 @@ class Chats {
       db.exec("DELETE t FROM ticket t JOIN chat_run r ON t.rid=r.id WHERE r.sid=?",sid);
       db.exec("DELETE p FROM personal p JOIN chat_run r ON p.rid=r.id WHERE r.sid=? AND p.kind NOT IN ('物品','私人笔记')",sid);
       db.exec("UPDATE personal p JOIN chat_run r ON p.rid=r.id SET p.rid=NULL WHERE r.sid=?",sid);
+      for (var row : db.list("SELECT id FROM chat_run WHERE sid=? AND state IN ('Pending','Running','WaitingUser') FOR UPDATE",sid))
+        credits.settle(row.path("id").asText(), false);
       db.exec("DELETE FROM chat_run WHERE sid=?", sid);
       db.event("ai.revoke", obj().put("sid", sid).put("uid", uid()));
       return null;
@@ -223,6 +228,7 @@ class Chats {
       check(!ref.isBlank(), "请先确认选购模型");
       if (b.has("model")) check(ref.equals(b.path("model").asText()), "模型选择已变化，请刷新");
       if (Set.of("reply","skip").contains(kind)) check(ref.equals(before.path("model_ref").asText()), "请使用原模型继续澄清");
+      credits.reserve(user, rid, old, Set.of("reply","skip").contains(kind));
       long next = version + 1;
       db.exec(
         "INSERT INTO chat_run(id,sid,uid,req,question,version,state,params,parent_run,model_ref) VALUES(?,?,?,?,?,?,'Pending',?,?,?)",
@@ -264,7 +270,7 @@ class Chats {
       JOIN account a ON a.id=r.uid WHERE r.id=? AND r.state IN ('Pending','Running') AND a.enabled=1 AND a.consent=1""",
       rid
     );
-    return r;
+    return r.put("online", DecisionCredits.ONLINE);
   }
 
   @PostMapping("/internal/runs/{rid}/history")
@@ -318,6 +324,7 @@ class Chats {
         ) == 1,
         "STALE_VERSION"
       );
+      credits.settle(rid,false);
       db.exec("INSERT INTO run_event(rid,label,state) VALUES(?,'已停止','Cancelled')", rid);
       return run(rid);
     });
@@ -374,6 +381,8 @@ class Chats {
       ) == 1
     ) {
       db.exec("INSERT INTO run_event(rid,label,state) VALUES(?,?,?)", rid, label, state);
+      if (state.equals("Failed") || state.equals("Completed"))
+        credits.settle(rid, state.equals("Completed") && !payload.at("/answer/memoryAction").asBoolean());
       if (state.equals("Completed") && payload.path("consolidate").asBoolean()) db.event(
         "job.memory",
         obj().put("rid", rid)
@@ -516,12 +525,23 @@ class Chats {
     var answer = row.path("answer");
     var offers = obj().putArray("products");
     for (var product : answer.path("products")) {
+      if (product.hasNonNull("platform")) {
+        offers.addObject().put("id", product.path("id").asText())
+          .put("channel", product.path("channel").asText())
+          .put("sku", product.path("sku").asText())
+          .put("total", product.path("total").asLong());
+        continue;
+      }
       offers.addObject().put("id", product.path("id").asLong())
         .put("version", product.path("version").asLong())
         .put("total", product.path("total").asLong());
     }
     var sources = obj().putArray("sources");
     for (var source : answer.path("sources")) {
+      if (source.hasNonNull("url")) {
+        sources.addObject().put("external", true).put("id", source.path("id").asText());
+        continue;
+      }
       sources.addObject().put("id", source.path("postId").asLong())
         .put("version", source.path("version").asLong());
     }

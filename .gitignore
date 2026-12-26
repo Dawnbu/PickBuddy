@@ -31,6 +31,15 @@ playwright-report/
 
 # Local development notes and reports
 /dev-docs/
+/learn docs/
+*.sql.bak
+*.sqlite*
+*.db
+*.db-shm
+*.db-wal
+*.rdb
+*.jfr
+*.hprof
 
 # Local data and diagnostics
 *.log
