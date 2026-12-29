@@ -1,12 +1,11 @@
 import { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
-import { Sparkles, ShoppingBag, Search, Bell, Boxes, Menu } from "lucide-react";
+import { Sparkles, Bell, Boxes, Menu } from "lucide-react";
 import { identity, Row, useData, api, go, flash, refresh, isAdmin, RoleBadge, Blank } from "./shared";
-import { Browse, Item, Shops } from "./browse";
-import { Offers, Orders, Cart } from "./commerce";
+import { Offers } from "./commerce";
 import { Login, Community, Account, Post, Write } from "./people";
 import { Credits, HotDetail } from "./discovery";
-import { Chat } from "./chat";
+import { Chat, GuestChat } from "./chat";
 import { Desk } from "./desk";
 import "./theme.css";
 
@@ -15,14 +14,15 @@ window.addEventListener("unhandledrejection", (e) => {
 });
 function App() {
   const [route, set] = useState(location.hash),
+    [draft, setDraft] = useState(""),
     [message, toast] = useState(""),
     [open, menu] = useState(false);
-  const me = useData<Row>("/api/me", {}, 30000),
-    cart = useData(me.id && !me.online ? "/api/cart/items" : "");
+  const me = useData<Row>("/api/me", {}, 30000);
   useEffect(() => {
     let timer = 0;
     const change = () => {
       set(location.hash);
+      if (!["#login", "#ask"].includes(location.hash)) setDraft("");
       window.scrollTo(0, 0);
       menu(false);
     };
@@ -40,28 +40,29 @@ function App() {
     };
   }, []);
   const [hash, query] = route.slice(1).split("?"),
-    [name = "home", id = ""] = hash.split("/"),
+    [page, id = ""] = hash.split("/"),
+    name = !page || page === "home" ? "ask" : page,
     params = new URLSearchParams(query);
-  const guest = ["", "home", "item", "shop", "shops", "community", "hot", "post", "offers", "login"].includes(name);
-  const tabs: Row = me.online ? { ask: "选购助手", community: "社区", offers: "领券中心", credits: "决策额度与订单" } : { home: "商城", ask: "选购助手", community: "社区", offers: "领券中心", orders: "订单" };
+  const guest = ["community", "hot", "post", "offers", "login"].includes(name);
+  const tabs: Row = { ask: "选购助手", community: "社区", offers: "领券中心", credits: "决策额度与订单" };
   const active =
     (
       {
-        item: "home",
-        shop: "home",
-        shops: "home",
-        order: "orders",
         hot: "community",
         post: "community",
         write: "community",
       } as Row
     )[name] ||
-    (me.online && (!name || name==="home") ? "community" : name || "home");
+    name;
   function view() {
     if (me.online === undefined) return null;
-    if (me.online && ["item", "shops", "shop", "cart", "orders", "order", "merchant"].includes(name)) return <Community />;
-    if (me.online && name === "me" && id === "tracking" && me.id) return <Account />;
-    if (!me.online && ["credits", "hot"].includes(name)) return <Browse q="" />;
+    if (me.online && name === "ask" && !id && !query && me.guest) {
+      return <GuestChat onContinue={(text) => {
+        setDraft(text);
+        sessionStorage.next = "#ask";
+        go("login");
+      }} />;
+    }
     if (name === "admin") {
       if (!me.id) return <Login admin />;
       if (!isAdmin(me.kind)) return (
@@ -77,23 +78,13 @@ function App() {
       return <Login />;
     }
     switch (name) {
-      case "item":
-        return <Item id={id} />;
-      case "shop":
-        return <Browse shop={+id} />;
-      case "shops":
-        return <Shops />;
       case "login":
         return <Login />;
       case "ask":
+        if (!id && !query && draft) params.set("text", draft);
         return <Chat id={id} params={params} />;
       case "offers":
         return <Offers />;
-      case "cart":
-        return <Cart />;
-      case "orders":
-      case "order":
-        return <Orders id={id} />;
       case "hot":
         return <HotDetail id={id}/>;
       case "credits":
@@ -103,15 +94,13 @@ function App() {
       case "post":
         return <Post id={id} />;
       case "write":
-        return <Write id={id} params={params} />;
+        return <Write id={id} />;
       case "me":
         return <Account tab={id || "profile"} />;
       case "admin":
-      case "merchant":
-        return <Desk tab={id} admin={name === "admin"} />;
+        return <Desk tab={id} />;
       default:
-        if (me.online) return <Community/>;
-        return <Browse q={params.get("q") || ""} />;
+        return <Community/>;
     }
   }
   return (
@@ -132,20 +121,7 @@ function App() {
               </a>
             ))}
           </nav>
-          {me.online ? <div style={{flex:1}}/> : <><form
-            className="search"
-            onSubmit={(e) => {
-              e.preventDefault();
-              go("home?q=" + encodeURIComponent(String(new FormData(e.currentTarget).get("q"))));
-            }}
-          >
-            <Search size={18} />
-            <input aria-label="搜索商品" placeholder="搜商品、作者、品牌" name="q" />
-          </form>
-          <a className="icon" aria-label="购物车" href="#cart">
-            <ShoppingBag size={21} />
-            {cart.length > 0 && <sup>{cart.length}</sup>}
-          </a></>}
+          <div style={{flex:1}}/>
           {me.id ? (
             <>
               {isAdmin(me.kind) && (
@@ -175,9 +151,8 @@ function App() {
         {view()}
       </main>
       <footer className="wrap row between">
-        <span>PickBuddy　·　{me.online ? "商品价格以原站为准 / 决策套餐为模拟交易" : "站内示例价格 / 商品示意图 / 模拟交易"}</span>
+        <span>PickBuddy　·　决策套餐为模拟交易</span>
         <div className="row">
-          {!me.online && <a href="#merchant">商家中心</a>}
           {isAdmin(me.kind) && <a href="#admin">平台管理</a>}
           <a href="#me/tickets">帮助与反馈</a>
         </div>

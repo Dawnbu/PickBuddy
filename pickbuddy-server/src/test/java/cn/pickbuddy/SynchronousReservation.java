@@ -31,11 +31,11 @@ class SynchronousReservation {
     requestKey(req);
     long user = Access.uid();
     var c = claims.campaign(cid);
-    check(c.path("kind").asText().equals("LIMITED") && !c.hasNonNull("shop_id"), "PLATFORM_COUPONS_ONLY");
+    check(c.path("kind").asText().equals("LIMITED"), "PLATFORM_COUPONS_ONLY");
     check(c.path("state").asText().equals("ACTIVE"), "INACTIVE");
     int epoch = c.get("epoch").asInt();
     String id = hash(cid + ":" + epoch + ":" + user + ":" + req).substring(0, 32);
-    String reserved = claims.reserve(HOLD_ONLY, c, user, req, id, b, 0, 0);
+    String reserved = claims.reserve(HOLD_ONLY, c, user, req, id, b);
     check(id.equals(reserved), "DUPLICATE");
     claims.db.atomic(() -> {
       claims.db.exec(

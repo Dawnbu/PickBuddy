@@ -11,7 +11,6 @@ import org.springframework.web.bind.annotation.*;
 @RestController
 class DecisionCredits {
 
-  static final boolean ONLINE = "1".equals(System.getenv("PB_LIVE_SEARCH"));
 
   record Plan(int units, int cents) {}
 
@@ -29,7 +28,6 @@ class DecisionCredits {
   @GetMapping("/api/credits")
   Map<String, Object> account() {
     long user = uid();
-    require(ONLINE, 404, "当前未开放额度套餐");
     boolean unlimited = Access.admin();
     var result = new LinkedHashMap<String, Object>();
     result.put("unlimited", unlimited);
@@ -50,7 +48,6 @@ class DecisionCredits {
   @PostMapping("/api/credits/orders")
   Object order(@RequestHeader("Idempotency-Key") String key, @RequestBody JsonNode b) {
     long user = uid();
-    require(ONLINE, 404, "当前未开放额度套餐");
     var plan = PLANS.stream()
       .filter(p -> p.units() == b.path("units").asInt())
       .findFirst()
@@ -75,7 +72,7 @@ class DecisionCredits {
           """
           SELECT c.discount FROM coupon u JOIN campaign c ON c.id=u.campaign_id
           WHERE u.id=? AND u.uid=? AND u.state='AVAILABLE' AND c.expires>NOW(3)
-          AND c.category='AI决策套餐' AND c.shop_id IS NULL AND c.listing_id IS NULL
+          AND c.category='AI决策套餐'
           AND c.threshold_cents<=? FOR UPDATE""",
           coupon,
           user,
@@ -119,7 +116,6 @@ class DecisionCredits {
 
   @PostMapping("/api/credits/orders/{id}/simulate-payment")
   Object pay(@PathVariable String id) {
-    require(ONLINE, 404, "当前未开放额度套餐");
     return db.atomic(() -> {
       var o = db.one(
         "SELECT *,deadline<=NOW(3) expired FROM decision_order WHERE id=? AND uid=? FOR UPDATE",
@@ -166,7 +162,6 @@ class DecisionCredits {
       db.exec("UPDATE decision_ledger SET rid=? WHERE rid=? AND uid=? AND state='HELD'", rid, old, user) == 1
     ) return;
     settle(old, false);
-    if (!ONLINE) return;
     ensure(user);
     check(
       db.exec("UPDATE decision_balance SET available=available-1 WHERE uid=? AND available>0", user) == 1,

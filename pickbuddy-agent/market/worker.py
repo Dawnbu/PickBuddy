@@ -13,6 +13,7 @@ import pika
 from psycopg.types.json import Jsonb
 
 from . import consolidation, memory_index, passages, preferences
+from .providers_env import reload_providers
 from .search import index, recall
 from .storage import connect, event, java, read_post, setup
 from .tracing import snapshot
@@ -278,6 +279,7 @@ def work(channels, experiments=False):
                 time.sleep(0.18 if "online" in channels else 0.5)
                 continue
             try:
+                reload_providers()
                 topic, b = row["topic"], row["payload"]
                 result = None
                 if topic == "ai.run":
@@ -331,6 +333,7 @@ def work(channels, experiments=False):
 def indexing():
     while True:
         try:
+            reload_providers()
             passages.cleanup()
             index()
         except Exception:
@@ -347,6 +350,7 @@ def launch(fn, *args):
 
 
 def start(online):
+    reload_providers()
     setup()
     channels = ["online"] if online else ["control", "knowledge", "background"]
     launch(receive, channels)

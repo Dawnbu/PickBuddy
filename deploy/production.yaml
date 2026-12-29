@@ -1,0 +1,40 @@
+# Overrides for deploy/compose.yaml + deploy/apps.yaml.
+services:
+  mysql: {restart: unless-stopped, ports: !reset []}
+  postgres: {restart: unless-stopped, ports: !reset []}
+  redis: {restart: unless-stopped, ports: !reset []}
+  memcached: {restart: unless-stopped, ports: !reset []}
+  rabbit: {restart: unless-stopped, ports: !reset []}
+  canal: {restart: unless-stopped, ports: !reset []}
+  milvus: {restart: unless-stopped, ports: !reset []}
+  etcd: {restart: unless-stopped}
+  web:
+    restart: unless-stopped
+    image: ${PB_WEB_IMAGE:-pickbuddy-web:production}
+    build: ../pickbuddy-web
+    ports: !override ["${PB_LISTEN:-0.0.0.0}:${PB_PORT:-8443}:443"]
+    volumes: !override ["../secrets/tls:/tls:ro"]
+    healthcheck:
+      test: ["CMD", "wget", "--no-check-certificate", "-qO-", "https://127.0.0.1/"]
+  server:
+    restart: unless-stopped
+    image: ${PB_SERVER_IMAGE:-pickbuddy-server:production}
+    build: ../pickbuddy-server
+    command: !reset null
+    volumes: !override
+      - ../secrets/admins.json:/bootstrap/admins.json:ro
+      - ../secrets/providers:/providers
+    environment:
+      PB_PROVIDER_DIR: /providers
+      PB_ADMINS: /bootstrap/admins.json
+      SERVER_FORWARD_HEADERS_STRATEGY: framework
+  agent:
+    image: ${PB_AGENT_IMAGE:-pickbuddy-agent:production}
+    restart: unless-stopped
+    environment: {PB_PROVIDER_DIR: /providers}
+    volumes: ["../secrets/providers:/providers:ro"]
+  worker:
+    image: ${PB_AGENT_IMAGE:-pickbuddy-agent:production}
+    restart: unless-stopped
+    environment: {PB_PROVIDER_DIR: /providers}
+    volumes: ["../secrets/providers:/providers:ro"]

@@ -43,8 +43,8 @@ class Operations {
       "counts",
       db.one(
         """
-        SELECT (SELECT count(*) FROM listing) products,(SELECT count(*) FROM account) users,
-        (SELECT count(*) FROM post) posts,(SELECT count(*) FROM trade_order) orders,
+        SELECT (SELECT count(*) FROM discovery) products,(SELECT count(*) FROM account) users,
+        (SELECT count(*) FROM post) posts,(SELECT count(*) FROM decision_order) orders,
         (SELECT count(*) FROM coupon) coupons,(SELECT count(*) FROM inbox) deliveries"""
       ),
       "decisions",db.one("""
@@ -63,11 +63,9 @@ class Operations {
     );
   }
 
-  @GetMapping("/api/admin/{kind:shops|listings|users|audit|claims|events|campaigns|reconciliation}")
+  @GetMapping("/api/admin/{kind:users|audit|claims|events|campaigns|reconciliation}")
   Object list(@PathVariable String kind, @RequestParam(defaultValue = "") String q) {
     return switch (kind) {
-      case "shops" -> db.list("SELECT * FROM shop ORDER BY state='PENDING' DESC,id DESC LIMIT 100");
-      case "listings" -> db.list("SELECT * FROM listing ORDER BY state='PENDING' DESC,id DESC LIMIT 100");
       case "users" -> db.list(
         """
         SELECT id,username,nickname,kind,enabled,sample FROM account
@@ -86,7 +84,7 @@ class Operations {
         """
         SELECT c.id,c.title,c.total,c.remaining,COUNT(o.id) allocated,c.total-c.remaining-COUNT(o.id) discrepancy
         FROM campaign c LEFT JOIN claim_order o ON c.id=o.campaign_id
-        WHERE c.kind<>'ITEM' GROUP BY c.id"""
+        GROUP BY c.id"""
       );
     };
   }

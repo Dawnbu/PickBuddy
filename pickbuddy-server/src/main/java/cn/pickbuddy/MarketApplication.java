@@ -43,9 +43,8 @@ public class MarketApplication implements WebMvcConfigurer {
           .hasRole("SERVICE")
           .requestMatchers(
             org.springframework.http.HttpMethod.GET,
-            "/api/listings/**",
-            "/api/shops/**",
             "/api/campaigns/**",
+            "/api/community/categories",
             "/api/community/feed",
             "/api/community/hot",
             "/api/community/hot/*",

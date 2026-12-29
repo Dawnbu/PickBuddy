@@ -1,0 +1,61 @@
+name: Build and test
+on:
+  workflow_call:
+    inputs:
+      publish:
+        type: boolean
+        default: false
+    outputs:
+      release:
+        value: ${{ jobs.build.outputs.release }}
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    outputs:
+      release: ${{ steps.push.outputs.release }}
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@dded0888837ed1f317902acf8a20df0ad188d165 # v5.0.0
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: actions/setup-node@2028fbc5c25fe9cf00d9f06a71cc4710d4507903 # v6.0.0
+        with:
+          node-version: '22'
+          package-manager-cache: false
+      - name: Prepare Python and browser tests
+        run: |
+          pipx install --force uv==0.8.15
+          npm --prefix pickbuddy-web ci --no-audit --no-fund
+          cd pickbuddy-web
+          npx playwright install --with-deps chromium
+      - name: Build three images and test the isolated stack
+        id: test
+        env:
+          UV_PYTHON: '3.12'
+          BROWSER_CHANNEL: chromium
+        run: bash deploy/ci.sh
+      - name: Publish tested images by commit
+        if: inputs.publish
+        id: push
+        env:
+          TOKEN: ${{ github.token }}
+          TAG: ${{ steps.test.outputs.tag }}
+        shell: bash
+        run: |
+          echo "$TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          release="$GITHUB_SHA $(bash deploy/fingerprint.sh)"
+          for service in web server agent; do
+            repo="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/pickbuddy-$service"
+            docker tag "pickbuddy-$service:$TAG" "$repo:$GITHUB_SHA"
+            docker push "$repo:$GITHUB_SHA" | tee "$RUNNER_TEMP/push.log"
+            digest=$(awk '$2 == "digest:" {print $3}' "$RUNNER_TEMP/push.log")
+            [[ $digest =~ ^sha256:[0-9a-f]{64}$ ]]
+            release+=" $digest"
+          done
+          echo "release=$release" >> "$GITHUB_OUTPUT"
+          echo "Release: $release" >> "$GITHUB_STEP_SUMMARY"

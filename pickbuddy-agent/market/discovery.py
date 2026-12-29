@@ -19,6 +19,7 @@ REVIEWS = re.compile(
     "口碑|评价|测评|评测|体验|反馈|攻略|社区|使用感受|小红书|知乎|用户评论"
 )
 SHOP = re.compile("价格|报价|多少钱|推荐|购买|比价|帮我选|预算|找一款|商品链接")
+PRICE_ONLY = re.compile("只(?:查|看|问|要|关心)(?:商品)?(?:价格|报价|价钱|多少钱)|(?:不用|无需|不要)看(?:测评|评测|口碑|评价)")
 SOCIAL = ("xiaohongshu.com", "zhihu.com", "xhslink.com")
 
 
@@ -39,11 +40,18 @@ def keyword(text):
 async def products(m, query):
     picks = {}
     observed = time.time_ns() // 1_000_000
+    # Prefer a requested model such as G304 over G304X before applying the result limit.
+    codes = re.findall(r"(?i)(?<![a-z0-9])[a-z]+\d{2,}[a-z0-9]*", m.q)
     async for route, offers in product_sources.lookup(
         m.routes, m.q, lambda: keyword(query or m.cat)
     ):
         source = route.source
         chosen = 0
+        if codes:
+            exact = re.compile(
+                r"(?<![a-z0-9])(?:" + "|".join(codes) + r")(?![a-z0-9])", re.IGNORECASE
+            )
+            offers = sorted(offers, key=lambda offer: not exact.search(offer.title))
         for offer in offers:
             key = source.platform + ":" + offer.sku
             ref = (

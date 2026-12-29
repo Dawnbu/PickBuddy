@@ -175,3 +175,38 @@
 .external-offer strong {
   font-size: 22px;
 }
+.advice .prose:first-child {
+  color: var(--ink);
+  font-size: 18px;
+  font-weight: 650;
+  line-height: 1.65;
+}
+.grid.quotes {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 245px), 1fr));
+  margin: 18px 0;
+}
+.quotes .external-offer {
+  padding: 16px;
+  gap: 10px;
+  background: #f6faf7;
+  border-radius: 14px;
+}
+.alternatives .external-offer {
+  background: white;
+}
+.price-difference {
+  display: block;
+  margin-top: 4px;
+}
+.quotes .external-offer strong {
+  color: var(--green);
+  font-size: 24px;
+}
+.quotes .external-offer b {
+  line-height: 1.55;
+}
+.answer-usage summary {
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 400;
+}

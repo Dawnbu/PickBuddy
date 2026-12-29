@@ -69,7 +69,7 @@ services:
       canal.instance.dbPassword: ${PB_CDC:?}
       canal.instance.connectionCharset: UTF-8
       canal.instance.mysql.slaveId: "4041"
-      canal.instance.filter.regex: 'pickbuddy\\.(listing|shop|campaign|discovery)'
+      canal.instance.filter.regex: 'pickbuddy\\.(campaign|discovery)'
     ports: ["127.0.0.1:51114:11111"]
     volumes: ["cdc:/home/admin/canal-server/conf/example"]
   etcd:

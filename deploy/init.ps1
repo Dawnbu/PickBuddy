@@ -25,3 +25,13 @@ Get-Content -LiteralPath $dest | ForEach-Object {
         [Environment]::SetEnvironmentVariable($Matches[1],$Matches[2],'Process')
     }
 }
+$localSecrets = Join-Path (Split-Path $PSScriptRoot) 'secrets'
+$localOverrides = Join-Path $localSecrets 'local/.env'
+if (!(Test-Path -LiteralPath $localOverrides)) {
+    New-Item -ItemType Directory -Path (Split-Path $localOverrides) -Force | Out-Null
+    [IO.File]::WriteAllText($localOverrides, "# 本地覆盖配置。未填写的变量沿用启动环境，删除整行即可恢复。"+[char]10)
+}
+if (Test-Path -LiteralPath (Join-Path $localSecrets 'admins.json') -PathType Leaf) {
+    $env:PB_LOCAL_ADMINS='/bootstrap/admins.json'
+    $env:PB_LOCAL_ADMIN_SOURCE='../secrets/admins.json'
+}

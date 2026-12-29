@@ -22,7 +22,6 @@ import {
   useCategories,
   date,
   yuan,
-  Art,
 } from "./shared";
 import { label } from "./commerce";
 
@@ -91,7 +90,7 @@ export function Community() {
         {rows.map((p) => (
           <a href={"#post/" + p.id} className="panel story" key={p.id}>
             <small>
-              {p.nickname} <RoleBadge kind={p.author_role} /> · {p.verified ? "购后评价" : p.relation}
+              {p.nickname} <RoleBadge kind={p.author_role} /> · {p.relation}
             </small>
             <h3>{p.title}</h3>
             <p>{p.body}</p>
@@ -120,7 +119,7 @@ export function Post({ id }: { id: string }) {
   return (
     <article className="narrow panel">
       <small>
-        {p.verified ? "购后评价 · " + label(p.order_state) : p.relation} · {date(p.created_at)}
+        {p.relation} · {date(p.created_at)}
       </small>
       <h2>{p.title}</h2>
       <div className="row">
@@ -128,16 +127,6 @@ export function Post({ id }: { id: string }) {
         <Toggle type="author" label="关注作者" id={p.uid} />
       </div>
       <p className="prose">{p.body}</p>
-      {p.listing_id && !me.online && (
-        <div className="line">
-          <Link to={"item/" + p.listing_id}>
-            {p.brand} {p.model} · {p.spec}
-          </Link>
-          <Link to={"ask?item=" + p.listing_id + "&text=" + encodeURIComponent("帮我研究 " + p.model)}>
-            研究这款商品
-          </Link>
-        </div>
-      )}
       <div className="row actions">
         <Toggle type="like" label="喜欢" id={p.id} />
         <Toggle type="save" label="保存笔记" id={p.id} />
@@ -195,35 +184,23 @@ export function Post({ id }: { id: string }) {
     </article>
   );
 }
-export function Write({ id, params }: { id: string; params: URLSearchParams }) {
-  const me = useMe();
+export function Write({ id }: { id: string }) {
   const rows = useData(id ? "/api/community/mine" : ""),
     p = rows.find((x) => x.id === +id);
-  const order = params.get("order"),
-    item = params.get("item");
   if (id && !p) return <Blank>读取笔记中</Blank>;
   return (
     <div className="panel narrow">
       <Head
-        title={order ? "购后评价" : "写一篇选购笔记"}
+        title="写一篇选购笔记"
         sub="请说明与商家的关系。文章发布后，须单独授权才会进入知识审核。"
       />
       <Form
         submit="提交"
         run={(v) =>
-          order
-            ? act(
-                "/api/order-lines/" + item + "/reviews",
-                { ...v, orderId: order },
-                "POST",
-                "已提交评价",
-                "me/posts",
-              )
-            : act(
+          act(
                 "/api/community/posts",
                 {
                   ...v,
-                  listingId: me.online ? p?.listing_id || 0 : +v.listingId,
                   draft: v.status === "draft",
                   id: p?.id,
                   version: p?.version,
@@ -242,12 +219,6 @@ export function Write({ id, params }: { id: string; params: URLSearchParams }) {
           defaultValue={p?.body}
           required
         />
-        {!order && (
-          <>
-            {!me.online && <label>
-              关联商品编号（选填）
-              <input type="number" name="listingId" defaultValue={p?.listing_id || item || ""} />
-            </label>}
             <select name="relation" defaultValue={p?.relation}>
               <option>无利益关系</option>
               <option>自费购入</option>
@@ -258,8 +229,6 @@ export function Write({ id, params }: { id: string; params: URLSearchParams }) {
               <option value="publish">公开发布</option>
               <option value="draft">存为草稿</option>
             </select>
-          </>
-        )}
       </Form>
     </div>
   );
@@ -321,7 +290,6 @@ export function Login({ admin = false }: { admin?: boolean }) {
 const tabs: Row = {
   profile: "个人设置",
   coupons: "我的券包",
-  tracking: "价格追踪",
   notices: "消息通知",
   posts: "我的文章",
   reactions: "收藏与关注",
@@ -342,18 +310,16 @@ export function Account({ tab = "profile" }: { tab?: string }) {
         personal: "/api/personal",
       } as Row
     )[tab] ?? "/api/me/" + tab;
-  const data = useData(url);
-  const rows = tab === "coupons" ? data.filter(c => (c.category === "AI决策套餐") === !!me.online)
-    : tab === "reactions" && me.online ? data.filter(x => !["favorite", "shop"].includes(x.kind)) : data;
+  const rows = useData(url);
   return (
     <div className="split">
       <aside>
-        {Object.entries(tabs).filter(([k]) => !me.online || k !== "tracking").map(([k, v]) => (
+        {Object.entries(tabs).map(([k, v]) => (
           <a href={"#me/" + k} className={tab === k ? "chosen" : ""} key={k}>
             {v}
           </a>
         ))}
-        {me.online ? <a href="#credits">决策额度与订单</a> : <a href="#merchant">商家工作台</a>}
+        <a href="#credits">决策额度与订单</a>
         {isAdmin(me.kind) && <a href="#admin">平台管理</a>}
       </aside>
       <div>
@@ -391,9 +357,10 @@ export function Account({ tab = "profile" }: { tab?: string }) {
               </Form>
             </details>
             <button
-              onClick={() => {
+              onClick={async () => {
+                await api("/api/auth/logout", {});
                 sessionStorage.clear();
-                act("/api/auth/logout", {}, "POST", "已退出登录", "home");
+                location.replace("/");
               }}
             >
               退出登录
@@ -462,33 +429,6 @@ export function Account({ tab = "profile" }: { tab?: string }) {
                 </button>
               </div>
             )}
-            {tab === "tracking" && (
-              <div className="row">
-                <Link to={"item/" + x.listing_id}>
-                  {x.signal_name} · {x.target ? yuan(x.target) : x.keyword || x.scope_name} · {x.last_result}
-                </Link>
-                {x.state === "ACTIVE" && (
-                  <button
-                    onClick={() =>
-                      act(
-                        url + "/" + x.id,
-                        { state: "ADVANCE", seconds: x.period_seconds },
-                        "PATCH",
-                        "已推进一个检查周期",
-                      )
-                    }
-                  >
-                    模拟下一轮
-                  </button>
-                )}
-                {x.state !== "STOPPED" &&
-                  [x.state === "ACTIVE" ? "PAUSED" : "ACTIVE", "STOPPED"].map((state) => (
-                    <button key={state} onClick={() => act(url + "/" + x.id, { state }, "PATCH")}>
-                      {state === "PAUSED" ? "暂停" : state === "ACTIVE" ? "恢复" : "停止"}
-                    </button>
-                  ))}
-              </div>
-            )}
             {tab === "posts" && (
               <div className="row">
                 {x.kind === "ARTICLE" && x.state !== "BLOCKED" && <Link to={"write/" + x.id}>编辑</Link>}
@@ -513,8 +453,6 @@ export function Account({ tab = "profile" }: { tab?: string }) {
                   to={
                     (
                       {
-                        favorite: "item/",
-                        shop: "shop/",
                         author: "community?author=",
                         like: "post/",
                         save: "post/",

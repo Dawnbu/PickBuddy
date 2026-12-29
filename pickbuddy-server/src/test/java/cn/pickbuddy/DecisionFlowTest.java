@@ -14,7 +14,6 @@ import org.springframework.security.authentication.UsernamePasswordAuthenticatio
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.transaction.support.TransactionTemplate;
 
-@EnabledIfEnvironmentVariable(named = "PB_LIVE_SEARCH", matches = "1")
 @EnabledIfEnvironmentVariable(named = "PB_DB", matches = ".+")
 class DecisionFlowTest {
 
@@ -22,7 +21,7 @@ class DecisionFlowTest {
   @Test
   void ordersAndResearch() {
     var source = new DriverManagerDataSource(
-      "jdbc:mysql://127.0.0.1:53304/pickbuddy?useSSL=false&allowPublicKeyRetrieval=true",
+      "jdbc:mysql://127.0.0.1:" + Integer.getInteger("test.mysql.port", 53304) + "/pickbuddy?useSSL=false&allowPublicKeyRetrieval=true",
       "buddy",
       System.getenv("PB_DB")
     );

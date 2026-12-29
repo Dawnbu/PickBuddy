@@ -1,3 +1,4 @@
+import { OfferList } from "./discovery";
 import { Row, Form, act, yuan, Link } from "./shared";
 
 const url = "/api/personal";
@@ -125,11 +126,7 @@ export function Saved({ row: x }: { row: Row }) {
         <details>
           <summary>查看当时的建议与报价</summary>
           <p className="prose">{a.text}</p>
-          {a.products?.map((p: Row) => (
-            <p key={p.id}>
-              {p.model} · {p.spec} · {p.shop_name} · {yuan(p.total)}
-            </p>
-          ))}
+          {a.products?.[0]?.url && <OfferList products={a.products} />}
           {a.sources?.map((p: Row) => (
             p.url ? <a key={p.id} href={p.url} target="_blank" rel="noopener noreferrer">{p.title}</a> : <Link key={p.id} to={"post/" + p.postId}>
               {p.title}

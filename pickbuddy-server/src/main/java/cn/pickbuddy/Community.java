@@ -19,16 +19,15 @@ class Community {
   }
 
   static final String POSTS = """
-  SELECT p.*,a.nickname,IF(a.kind IN ('ADMIN','SUPER_ADMIN'),a.kind,NULL) author_role,a.sample,l.brand,l.model,l.category,l.spec,o.state order_state,
+  SELECT p.*,a.nickname,IF(a.kind IN ('ADMIN','SUPER_ADMIN'),a.kind,NULL) author_role,a.sample,
   (SELECT COUNT(*) FROM reaction WHERE kind='like' AND target=p.id) likes,
   (SELECT COUNT(*) FROM reply WHERE post_id=p.id) comments
-  FROM post p JOIN account a ON a.id=p.uid LEFT JOIN listing l ON l.id=p.listing_id
-  LEFT JOIN trade_order o ON p.order_id=o.id WHERE p.state='PUBLISHED' """;
+  FROM post p JOIN account a ON a.id=p.uid WHERE p.state='PUBLISHED' """;
 
-  ObjectNode safe(ObjectNode x) {
-    x.put("verified", x.hasNonNull("order_id"));
-    x.remove("order_id");
-    return x;
+  @GetMapping("/api/community/categories")
+  Object categories() {
+    return db.jdbc.queryForList(
+      "SELECT DISTINCT category FROM post WHERE state='PUBLISHED' AND category IS NOT NULL ORDER BY category", String.class);
   }
 
   @GetMapping({ "/api/community/feed", "/api/community/posts" })
@@ -36,7 +35,6 @@ class Community {
     @RequestParam(defaultValue = "0") long author,
     @RequestParam(defaultValue = "") String category,
     @RequestParam(defaultValue = "") String q,
-    @RequestParam(defaultValue = "0") long listing,
     @RequestParam(defaultValue = "0") long before,
     @RequestParam(defaultValue = "latest") String sort
   ) {
@@ -47,17 +45,15 @@ class Community {
     var posts = db.list(
       POSTS +
         """
-        AND (?=0 OR p.id<?) AND (?=0 OR p.listing_id=?) AND (?='' OR l.category=?) AND (?=0 OR p.uid=?)
+        AND (?=0 OR p.id<?) AND (?='' OR p.category=?) AND (?=0 OR p.uid=?)
         AND (?='' OR LOCATE(?,CONCAT(p.title,p.body))>0)
-        AND (?=0 OR EXISTS(SELECT 1 FROM reaction WHERE uid=? AND ((kind='author' AND target=p.uid) OR (kind='shop' AND target=l.shop_id))))
+        AND (?=0 OR EXISTS(SELECT 1 FROM reaction WHERE uid=? AND kind='author' AND target=p.uid))
         ORDER BY """ +
         " " +
         order +
         "p.id DESC LIMIT 30",
       before,
       before,
-      listing,
-      listing,
       category,
       category,
       author,
@@ -67,13 +63,12 @@ class Community {
       user,
       user
     );
-    posts.forEach(this::safe);
     return posts;
   }
 
   @GetMapping("/api/community/posts/{id}")
   Object post(@PathVariable long id) {
-    var p = safe(db.one(POSTS + " AND p.id=?", id));
+    var p = db.one(POSTS + " AND p.id=?", id);
     p.set(
       "replies",
       db.json.valueToTree(
@@ -93,8 +88,6 @@ class Community {
 
   @PostMapping("/api/community/posts")
   Object write(@RequestBody JsonNode b) {
-    long item = b.path("listingId").asLong();
-    if (item != 0) db.one("SELECT id FROM listing WHERE id=?", item);
     String title = str(b, "title", 150),
       content = str(b, "body", 12000);
     String state = b.path("draft").asBoolean() ? "DRAFT" : "PUBLISHED";
@@ -102,9 +95,8 @@ class Community {
     return db.atomic(() -> {
       long id = b.path("id").asLong();
       if (id == 0) id = db.insert(
-        "INSERT INTO post(uid,listing_id,title,body,state,kind,relation) VALUES(?,?,?,?,?,'ARTICLE',?)",
+        "INSERT INTO post(uid,title,body,state,kind,relation) VALUES(?,?,?,?,'ARTICLE',?)",
         uid(),
-        item == 0 ? null : item,
         title,
         content,
         state,
@@ -132,40 +124,6 @@ class Community {
     });
   }
 
-  @PostMapping("/api/order-lines/{item}/reviews")
-  Object review(@PathVariable long item, @RequestBody JsonNode b) {
-    String oid = str(b, "orderId", 32);
-    require(
-      db.num(
-        """
-        SELECT COUNT(*) FROM trade_order t JOIN order_line l ON l.order_id=t.id WHERE t.id=?
-         AND t.uid=? AND l.listing_id=? AND t.state='DONE'""",
-        oid,
-        uid(),
-        item
-      ) == 1,
-      403,
-      "仅限已收货订单"
-    );
-    var old = db.find("SELECT id FROM post WHERE order_id=? AND listing_id=? AND uid=?", oid, item, uid());
-    if (old != null) {
-      return comment(old.get("id").asLong(), obj().put("body", "追加体验 · " + str(b, "body", 960)));
-    }
-    return Map.of(
-      "id",
-      db.insert(
-        """
-        INSERT INTO post(uid,listing_id,title,body,state,kind,relation,order_id)
-        VALUES(?,?,?,?,'PUBLISHED','REVIEW','自费购入',?)""",
-        uid(),
-        item,
-        str(b, "title", 120),
-        str(b, "body", 5000),
-        oid
-      )
-    );
-  }
-
   @PostMapping("/api/community/posts/{id}/comments")
   Object comment(@PathVariable long id, @RequestBody JsonNode b) {
     db.one("SELECT id FROM post WHERE id=? AND state='PUBLISHED'", id);
@@ -188,9 +146,7 @@ class Community {
   ) {
     String table = switch (kind) {
       case "like", "save" -> "post";
-      case "shop" -> "shop";
       case "author" -> "account";
-      case "favorite" -> "listing";
       default -> throw new IllegalArgumentException();
     };
     if (request.getMethod().equals("DELETE")) db.exec(
@@ -264,7 +220,7 @@ class Community {
   Object validate(@PathVariable long id, @RequestParam long version) {
     return db.one(
       """
-      SELECT p.id,p.title,p.body,p.version,p.relation,l.category,l.model FROM post p LEFT JOIN listing l ON p.listing_id=l.id
+      SELECT p.id,p.title,p.body,p.version,p.relation,p.category,p.model FROM post p
       WHERE p.state='PUBLISHED' AND p.id=? AND p.version=? AND p.granted=1""",
       id,
       version
@@ -276,9 +232,9 @@ class Community {
     String category = b.path("category").asText();
     return db.list(
       """
-      SELECT p.id,p.title,LEFT(p.body,500) excerpt,p.relation,p.version,l.model,l.category
-      FROM post p JOIN listing l ON p.listing_id=l.id
-      WHERE p.state='PUBLISHED' AND l.category=? AND p.granted=1
+      SELECT p.id,p.title,LEFT(p.body,500) excerpt,p.relation,p.version,p.model,p.category
+      FROM post p
+      WHERE p.state='PUBLISHED' AND p.category=? AND p.granted=1
       ORDER BY p.id DESC LIMIT 12""",
       category
     );

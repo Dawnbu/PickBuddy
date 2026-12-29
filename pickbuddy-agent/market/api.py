@@ -5,6 +5,7 @@ from psycopg.types.json import Jsonb
 
 from . import lab, models, preferences, tracing
 from .policy import replay
+from .providers_env import reload_providers
 from .search import recall
 from .storage import authorized, connect, event, read_post
 from .worker import start
@@ -20,6 +21,12 @@ app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None
 
 
 lab.mount(app)
+
+
+@app.middleware("http")
+async def refresh_credentials(request, call_next):
+    reload_providers()
+    return await call_next(request)
 
 
 @app.get("/health")

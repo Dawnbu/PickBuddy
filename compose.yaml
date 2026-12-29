@@ -3,4 +3,5 @@ include:
   - path:
       - ./deploy/compose.yaml
       - ./deploy/apps.yaml
+      - ./deploy/local.yaml
     env_file: ${PB_PRIVATE_ENV:-./deploy/.env}

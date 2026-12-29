@@ -19,14 +19,14 @@ import {
   go,
   yuan,
   date,
-  useCategories,
+  api,
 } from "./shared";
-import { OrderBox, label } from "./commerce";
+import { label } from "./commerce";
 const money = (s: string) => Math.round(+s * 100);
 function SourceSettings({sources,technical}: {sources: Row[],technical:boolean}) {
   return <section className="panel source-settings">
     <h2>商品工具管理</h2>
-    <p>每个平台选择数据源。配置对新任务生效，密钥只在服务端设置。</p>
+    <p>每个平台选择数据源。配置对新任务生效，凭据状态以服务端配置为准。</p>
     {sources.map(s => <Form key={[s.id,s.enabled,s.limit].join("-")} submit="保存数据源"
       run={v => act("/api/ai/config",{action:"source",id:s.id,enabled:v.enabled==="on",limit:Number(v.limit)})}>
       <div className="row between">
@@ -50,8 +50,7 @@ function SourceSettings({sources,technical}: {sources: Row[],technical:boolean})
 function campaign(url: string) {
   return (
     <details className="panel">
-      <summary>新建优惠券或秒杀</summary>
-      {url.startsWith("/api/admin/") && <p>发放套餐券时请选择限量券，限用品类填写「AI决策套餐」，商品编号留空。</p>}
+      <summary>新建决策套餐优惠券</summary>
       <Form
         run={(v) =>
           act(url, {
@@ -61,21 +60,17 @@ function campaign(url: string) {
             threshold: money(v.threshold),
             days: +v.days,
             delay: +v.delay,
-            listingId: +v.listingId,
           })
         }
       >
         <select name="kind">
           <option value="NORMAL">普通券</option>
           <option value="LIMITED">限量券</option>
-          <option value="ITEM">商品秒杀</option>
         </select>
         <Fields
           items={{
             title: "活动标题",
-            category: "限用品类（选填）",
-            listingId: "商品编号（秒杀必填，其他选填）",
-            threshold: "满减门槛（元，秒杀填 0）",
+            threshold: "满减门槛（元）",
             discount: "优惠金额（元）",
             total: "活动数量",
             days: "活动天数",
@@ -88,8 +83,6 @@ function campaign(url: string) {
 }
 const ops: Row = {
   dashboard: "运营概览",
-  shops: "门店审核",
-  listings: "商品审核",
   campaigns: "促销管理",
   claims: "受理记录",
   reconciliation: "发券对账",
@@ -104,13 +97,6 @@ const ops: Row = {
   cases: "失败任务",
   config: "Agent 配置与工具管理",
   lab: "评测中心",
-};
-const merchant: Row = {
-  shops: "店铺管理",
-  listings: "商品与库存",
-  campaigns: "店铺活动",
-  orders: "发货与售后",
-  stats: "订单统计",
 };
 const ai = ["knowledge", "evaluation", "runs", "cases", "config"];
 function Stats({ data }: { data: Row }) {
@@ -192,28 +178,14 @@ function reason(url: string, b: Row = {}) {
   const reason = prompt("请输入操作原因");
   if (reason) return act(url, { ...b, reason });
 }
-export function Desk({ admin = false, tab }: { admin?: boolean; tab: string }) {
-  const { cats, children } = useCategories();
-  const [group, setGroup] = useState("");
-  const subs = children(group || cats[0]);
+export function Desk({ tab }: { tab: string }) {
   const staff = useMe();
-  const menu: Row = admin ? ops : merchant;
+  const menu: Row = staff.providerEditor ? { ...ops, providers: "服务商密钥" } : ops;
   if (!Object.hasOwn(menu, tab)) tab = Object.keys(menu)[0];
-  const stores = useData(admin ? "" : "/api/merchant/shops");
-  const [selected, select] = useState(0),
-    [q, search] = useState("");
-  const shop = selected || stores[0]?.id;
-  const root = "/api/merchant/shops/" + shop;
-  const url =
-    tab === "lab" || tab === "research" || Object.hasOwn(traceTabs, tab)
-      ? ""
-      : admin
-        ? "/api/" + (ai.includes(tab) ? "ai/" : "admin/") + tab
-        : tab === "shops"
-          ? "/api/merchant/shops"
-          : shop
-            ? root + "/" + tab
-            : "";
+  const [q, search] = useState("");
+  const url = ["lab", "research", "providers"].includes(tab) || Object.hasOwn(traceTabs, tab)
+    ? ""
+    : "/api/" + (ai.includes(tab) ? "ai/" : "admin/") + tab;
   const dashboard = ["dashboard", "config"].includes(tab);
   const rows = useData<any>(
     tab === "users" && q.trim() ? url + "?q=" + encodeURIComponent(q.trim()) : url,
@@ -225,7 +197,7 @@ export function Desk({ admin = false, tab }: { admin?: boolean; tab: string }) {
       <aside>
         {Object.entries(menu).map(([k, v]) => (
           <a
-            href={"#" + (admin ? "admin" : "merchant") + "/" + k}
+            href={"#admin/" + k}
             key={k}
             className={k === tab ? "chosen" : ""}
           >
@@ -234,91 +206,9 @@ export function Desk({ admin = false, tab }: { admin?: boolean; tab: string }) {
         ))}
       </aside>
       <div>
-        <Head title={menu[tab]} sub={admin ? "平台管理" : "商家工作台"}>
-          <button onClick={refresh}>刷新</button>
-          {!admin && !!stores.length && (
-            <select value={shop} onChange={(e) => select(+e.target.value)}>
-              {stores.map((s) => (
-                <option key={s.id} value={s.id}>
-                  {s.name}
-                </option>
-              ))}
-            </select>
-          )}
+        <Head title={menu[tab]} sub="平台管理">
+          {tab !== "providers" && <button onClick={refresh}>刷新</button>}
         </Head>
-        {!admin && tab === "shops" && (
-          <>
-            <details className="panel" open={!stores.length}>
-              <summary>申请开店</summary>
-              <Form run={(v) => act(url, v)} submit="提交审核">
-                <Fields items={{ name: "门店名称", description: "经营介绍" }} />
-              </Form>
-            </details>
-            {!!shop && (
-              <details className="panel">
-                <summary>分配店员权限</summary>
-                <Form
-                  run={(v) =>
-                    act(root + "/members/" + v.uid, { duty: v.duty }, "PUT")
-                  }
-                >
-                  <Fields items={{ uid: "用户编号" }} />
-                  <select name="duty">
-                    <option value="PRODUCT">商品</option>
-                    <option value="SHIP">发货</option>
-                    <option value="PROMOTION">促销</option>
-                    <option value="ALL">全部</option>
-                    <option value="REMOVE">移除</option>
-                  </select>
-                </Form>
-              </details>
-            )}
-          </>
-        )}
-        {!admin && tab === "listings" && !!shop && (
-          <details className="panel">
-            <summary>提交新商品</summary>
-            <Form
-              run={(v) =>
-                act(url, {
-                  ...v,
-                  price: money(v.price),
-                  freight: money(v.freight),
-                  qty: +v.qty,
-                })
-              }
-            >
-              <select
-                name="category"
-                aria-label="商品品类"
-                onChange={(e) => setGroup(e.target.value)}
-              >
-                {cats.map((v) => (
-                  <option key={v}>{v}</option>
-                ))}
-              </select>
-              {subs.length > 0 && (
-                <select key={group} name="subcategory" aria-label="细分类目">
-                  <option value="">选择细类或题材（选填）</option>
-                  {subs.map((v) => (
-                    <option key={v}>{v}</option>
-                  ))}
-                </select>
-              )}
-              <Fields
-                items={{
-                  brand: "品牌 / 作者",
-                  model: "商品名 / 书名",
-                  spec: "规格",
-                  description: "介绍",
-                  price: "单价（元）",
-                  freight: "运费（元）",
-                  qty: "库存",
-                }}
-              />
-            </Form>
-          </details>
-        )}
         {tab === "campaigns" && !!url && campaign(url)}
         {tab === "config" && rows.revision === 1 && (
           <Form
@@ -378,9 +268,9 @@ export function Desk({ admin = false, tab }: { admin?: boolean; tab: string }) {
             />
           </Form>
         )}
-        {admin && Object.hasOwn(traceTabs, tab) ? (
+        {tab === "providers" ? <ProviderEditor /> : Object.hasOwn(traceTabs, tab) ? (
           <RunTrace key={location.hash} tab={tab} />
-        ) : tab === "research" && admin ? (
+        ) : tab === "research" ? (
           <Research />
         ) : tab === "dashboard" ? (
           <Stats data={rows} />
@@ -426,8 +316,6 @@ export function Desk({ admin = false, tab }: { admin?: boolean; tab: string }) {
                   JSON.stringify(x).toLowerCase().includes(q.toLowerCase()),
               )
               .map((x: Row, i: number) => {
-                if (tab === "orders")
-                  return <OrderBox o={x} key={x.id} merchant />;
                 const ref = url + "/" + x.id;
                 return (
                   <div className="panel" key={x.id || i}>
@@ -468,78 +356,7 @@ export function Desk({ admin = false, tab }: { admin?: boolean; tab: string }) {
                         (x.indexed ? "已同步索引" : "等待同步")}
                     </p>
                     <div className="row">
-                      {admin &&
-                        ["shops", "listings"].includes(tab) &&
-                        [true, false].map((v) => (
-                          <button
-                            key={String(v)}
-                            onClick={() =>
-                              reason(ref + "/review", {
-                                version: x.version,
-                                approve: v,
-                              })
-                            }
-                          >
-                            {v ? "通过 / 恢复" : "拒绝 / 下架"}
-                          </button>
-                        ))}
-                      {!admin && tab === "shops" && x.state === "HIDDEN" && (
-                        <Form
-                          submit="重新提审"
-                          run={(v) =>
-                            act(
-                              "/api/merchant/shops/" + x.id,
-                              { ...v, version: x.version },
-                              "PATCH",
-                            )
-                          }
-                        >
-                          <input name="name" required defaultValue={x.name} />
-                          <input
-                            name="description"
-                            required
-                            defaultValue={x.description}
-                          />
-                        </Form>
-                      )}
-                      {!admin && tab === "listings" && (
-                        <details>
-                          <summary>调价、库存与上下架</summary>
-                          <Form
-                            run={(v) =>
-                              act(
-                                "/api/merchant/listings/" + x.id,
-                                {
-                                  ...v,
-                                  qty: +v.qty,
-                                  price: money(v.price),
-                                  version: x.version,
-                                },
-                                "PATCH",
-                              )
-                            }
-                          >
-                            <label>
-                              价格（元）
-                              <input
-                                name="price"
-                                defaultValue={x.price / 100}
-                              />
-                            </label>
-                            <label>
-                              可售数
-                              <input name="qty" defaultValue={x.available} />
-                            </label>
-                            <select name="state">
-                              <option value={x.state}>保留状态</option>
-                              <option value="PENDING">重新提审</option>
-                              <option value="HIDDEN">下架</option>
-                            </select>
-                            <Fields items={{ reason: "修改原因" }} />
-                          </Form>
-                        </details>
-                      )}
-                      {admin && tab === "campaigns" && x.state === "ACTIVE" && (
+                      {tab === "campaigns" && x.state === "ACTIVE" && (
                         <button
                           onClick={() =>
                             confirm("停止此活动？") && act(ref + "/stop")
@@ -820,8 +637,7 @@ function Research() {
           ))}
           {detail.products.map((p: Row) => (
             <p key={p.id}>
-              {p.channel ? <>{p.channel} · SKU {p.sku} · 参考价</> :
-                <>当时报价 <Link to={"item/" + p.id}>商品 #{p.id}</Link> · 版本 {p.version}</>} · {yuan(p.total)}
+              {p.channel ? <>{p.channel} · SKU {p.sku}</> : "历史报价"} · {yuan(p.total)}
             </p>
           ))}
           {detail.sources.map((s: Row, i: number) => (
@@ -843,4 +659,49 @@ function Research() {
       )}
     </>
   );
+}
+
+function ProviderEditor() {
+  const [document, setDocument] = useState<{ text: string; version: string }>();
+  const [text, setText] = useState("");
+  const [message, setMessage] = useState("");
+  const [busy, setBusy] = useState(false);
+  const changed = document && text !== document.text;
+  function close() {
+    if (changed && !confirm("放弃未保存的修改？")) return;
+    setDocument(undefined);
+    setText("");
+    setMessage("");
+  }
+  async function load(save: boolean) {
+    if (!save && changed && !confirm("重新加载会丢弃未保存的修改，继续吗？")) return;
+    setBusy(true);
+    try {
+      const data = await api("/api/admin/providers", save ? { text, version: document?.version } : undefined,
+        save ? "PUT" : "GET");
+      setText(data.text);
+      setDocument(data);
+      setMessage(save ? "已保存，新请求和后台任务将读取新配置。" : "");
+    } catch (e) {
+      setMessage((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+  return <section className="panel">
+    <h2>服务商配置 · .env</h2>
+    <p>包含明文密钥。请在私密环境中打开，使用后关闭。查看和保存会记入审计。</p>
+    {document && <>
+      <p>每行 NAME=value，值不加引号。支持 MODEL_ID、SUMMARY_MODEL_ID 和以 _KEY、_TOKEN、_SECRET 结尾的服务商变量。新增变量还需相应接入代码。</p>
+      <textarea aria-label="服务商 .env" spellCheck={false} autoComplete="off" autoCapitalize="off"
+        rows={16} style={{ width: "100%", fontFamily: "monospace", lineHeight: 1.65 }}
+        value={text} readOnly={busy} onChange={e => {setText(e.target.value); setMessage("");}} />
+    </>}
+    <div className="row">
+      {document && <button className="primary" disabled={!changed || busy} onClick={() => load(true)}>保存文件</button>}
+      <button disabled={busy} onClick={() => load(false)}>{document ? "重新加载" : "打开 .env"}</button>
+      {document && <button disabled={busy} onClick={close}>关闭文件</button>}
+    </div>
+    <p role="status">{message}</p>
+  </section>;
 }

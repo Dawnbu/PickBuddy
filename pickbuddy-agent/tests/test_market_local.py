@@ -73,7 +73,7 @@ def test_external_question_never_asks_catalog(market, monkeypatch):
     m = market.Market(
         dict(uid=1, question="爬虫 https://example.invalid", params={}, recent=[]), ""
     )
-    assert m.external and not m.clarify
+    assert not m.external and not m.candidates
 
 
 def test_everyday_specs_and_budget(market):
@@ -85,7 +85,9 @@ def test_everyday_specs_and_budget(market):
     assert market.specs("4层140g×10卷") == {"4层", "140g", "10卷"}
 
 
-def test_specific_topic_before_department(market):
+def test_specific_topic_before_department():
+    from market.criteria import topic
+
     topics = [
         {"category": "图书", "subcategory": "科幻小说", "topicTerms": "科幻"},
         {
@@ -95,12 +97,12 @@ def test_specific_topic_before_department(market):
             "topicTerms": "卷纸 厕纸",
         },
     ]
-    assert market.topic("50元内的科幻图书", topics)[:2] == ("图书", "科幻小说")
-    assert market.topic("生活用品 厕纸", topics)[:2] == ("纸品湿巾", "卷筒卫生纸")
+    assert topic("50元内的科幻图书", topics)[:2] == ("图书", "科幻小说")
+    assert topic("生活用品 厕纸", topics)[:2] == ("纸品湿巾", "卷筒卫生纸")
 
     topics.append({"category": "纸品湿巾", "subcategory": "湿巾"})
-    assert market.topic("我想买纸品湿巾", topics)[:2] == ("纸品湿巾", "")
-    assert market.topic("纸品湿巾里的湿巾", topics)[:2] == ("纸品湿巾", "湿巾")
+    assert topic("我想买纸品湿巾", topics)[:2] == ("纸品湿巾", "")
+    assert topic("纸品湿巾里的湿巾", topics)[:2] == ("纸品湿巾", "湿巾")
 
 
 def test_summary_only_keeps_real_evidence(market, monkeypatch):
