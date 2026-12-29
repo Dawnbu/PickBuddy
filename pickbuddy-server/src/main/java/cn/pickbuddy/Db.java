@@ -160,22 +160,6 @@ class Db {
     event("user.notice", obj().put("uid", uid).put("message", message).put("ref", ref));
   }
 
-  void manager(long uid, long shop, String duty) {
-    require(
-      num(
-        """
-        SELECT count(*) FROM shop s WHERE s.id=? AND (s.owner=? OR EXISTS
-        (SELECT 1 FROM shop_member m WHERE m.shop_id=s.id AND m.uid=? AND m.duty IN (?, 'ALL')))
-        """,
-        shop,
-        uid,
-        uid,
-        duty
-      ) > 0,
-      403,
-      "无店铺操作权限"
-    );
-  }
 }
 
 class Problem extends RuntimeException {

@@ -1,11 +1,10 @@
-import { OfferCard } from "./discovery";
+import { OfferList } from "./discovery";
 import { DecisionActions } from "./decisions";
 import { approveModel, ModelList } from "./models";
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect } from "react";
 import { Sparkles, Plus } from "lucide-react";
 import {
   Row,
-  Card,
   api,
   act,
   Form,
@@ -20,6 +19,22 @@ import {
   key,
   yuan,
 } from "./shared";
+
+export function GuestChat({ onContinue }: { onContinue: (text: string) => void }) {
+  return (
+    <div className="chat narrow">
+      <Head title="选购助手" sub="外部商品 · 站内口碑 · 按需核对专业资料" />
+      <div className="blank">
+        <Sparkles />
+        <h2>今天想买点什么？</h2>
+        <p>告诉我预算、用途和你最在意的地方。登录后可以修改问题，确认后再发送。</p>
+        <Form cls="row" submit="登录后继续" run={async (v) => onContinue(v.text)}>
+          <input name="text" aria-label="选购需求" maxLength={1500} placeholder="例如：800 元内的降噪耳机" />
+        </Form>
+      </div>
+    </div>
+  );
+}
 
 export function Chat({ id, params }: { id: string; params: URLSearchParams }) {
   const me = useMe(),
@@ -38,7 +53,6 @@ export function Chat({ id, params }: { id: string; params: URLSearchParams }) {
       (options.confirmed || options.model !== "system" ? options.model : "");
   const last = rows.at(-1),
     running = last && ["Running", "Pending"].includes(last.state);
-  const sent = useRef(false);
   const text = params.get("text") || "";
   useEffect(() => {
     if (!running) return;
@@ -76,20 +90,11 @@ export function Chat({ id, params }: { id: string; params: URLSearchParams }) {
         : ["reply", "skip", "regenerate"].includes(kind)
           ? last?.params?.article
           : undefined,
-      listingId:
-        Number(params.get("item")) ||
-        (kind === "regenerate" ? last?.params?.listingId : 0),
     });
     ignore(false);
     go("ask/" + sid);
     refresh();
   }
-  useEffect(() => {
-    if (!me.online && !sent.current && text && !id && me.consent && options.labels?.[model]) {
-      sent.current = true;
-      send(text).catch((e) => flash(e.message));
-    }
-  }, [me.consent, model, !!options.labels]);
   return (
     <div className="split">
       <aside>
@@ -113,7 +118,7 @@ export function Chat({ id, params }: { id: string; params: URLSearchParams }) {
         ))}
       </aside>
       <div className="chat">
-        <Head title="选购助手" sub={me.online ? "外部商品 · 站内口碑 · 按需核对专业资料" : "只读站内商品和已授权资料 · 交易需你确认"}>
+        <Head title="选购助手" sub="外部商品 · 站内口碑 · 按需核对专业资料">
           {id && (
             <div className="row">
               <button
@@ -242,9 +247,10 @@ export function Chat({ id, params }: { id: string; params: URLSearchParams }) {
               <div key={r.id}>
                 <div className="bubble">{r.question}</div>
                 <div className="panel answer">
-                  <small>
+                  <small className="row">
+                    <Sparkles size={15} />
                     PickBuddy ·{" "}
-                    {r.answer?.engine ||
+                    {(me.online && r.state === "Completed" && !r.answer?.memoryAction ? "选购建议" : "") ||
                       (
                         {
                           WaitingUser: "等待补充",
@@ -254,10 +260,41 @@ export function Chat({ id, params }: { id: string; params: URLSearchParams }) {
                           Running: "正在核对价格与依据",
                         } as Row
                       )[r.state] ||
-                      "选购记录"}
+                      r.answer?.engine || "选购记录"}
                   </small>
+                  {r.answer?.usedMemory && (
+                    <Link to="me/memory">
+                      {" "}
+                      · 已参考 {r.answer.memoryCount} 条记忆
+                    </Link>
+                  )}
+                  {r.answer?.hasSummary && <small> · 已使用早期对话摘要</small>}
+                  {me.online && r.state === "Completed" && !r.answer?.memoryAction ? (
+                    <div className="advice">
+                      {r.answer?.text?.trim().split(/\n+/).map((line: string, index: number) => (
+                        <p key={index} className="prose">{line}</p>
+                      ))}
+                    </div>
+                  ) : <p className="prose">{r.answer?.text}</p>}
+                  {r.answer?.products?.[0]?.url && <OfferList products={r.answer.products} />}
+                  {r.answer?.sources?.map((s: Row, j: number) => (
+                    s.url ? <p key={j}><a href={s.url} target="_blank" rel="noopener noreferrer">[{j+1}] {s.title}</a> · {s.relation}</p> :
+                    <div key={j}>
+                      <Link to={"post/" + s.postId}>
+                        [{j + 1}] {s.title}
+                      </Link>
+                      <details>
+                        <summary>核对原文</summary>
+                        <p className="prose">{s.excerpt}</p>
+                        <small>
+                          {s.relation} · 版本 {s.version} · 原文位置 {s.offset}{" "}
+                          · {s.method}
+                        </small>
+                      </details>
+                    </div>
+                  ))}
                   {!!r.answer?.model_usage?.calls?.length && (
-                    <details>
+                    <details className="answer-usage">
                       <summary>
                         模型调用 {r.answer.model_usage.calls.length} 次 ·{" "}
                         {r.answer.model_usage.estimated ? "含估算 " : ""}
@@ -267,6 +304,7 @@ export function Chat({ id, params }: { id: string; params: URLSearchParams }) {
                             : "用量未知")}{" "}
                         tokens
                       </summary>
+                      <small>{r.answer.engine}</small>
                       {Object.entries<Row>(r.answer.model_usage.roles).map(
                         ([role, usage]) => (
                           <p key={role}>
@@ -298,49 +336,6 @@ export function Chat({ id, params }: { id: string; params: URLSearchParams }) {
                       </small>
                     </details>
                   )}
-                  {r.answer?.usedMemory && (
-                    <Link to="me/memory">
-                      {" "}
-                      · 已参考 {r.answer.memoryCount} 条记忆
-                    </Link>
-                  )}
-                  {r.answer?.hasSummary && <small> · 已使用早期对话摘要</small>}
-                  <p className="prose">{r.answer?.text}</p>
-                  {r.answer?.products?.length > 0 && (
-                    <>
-                      <div className="grid three">
-                        {r.answer.products.map((p: Row) => (
-                          p.url ? <OfferCard p={p} key={p.id}/> : <Card p={p} key={p.id} />
-                        ))}
-                      </div>
-                      {!r.answer.products[0]?.url && <details>
-                        <summary>到手价明细</summary>
-                        {r.answer.products.map((p: Row) => (
-                          <p key={p.id}>
-                            {p.model} · 标价 {yuan(p.price)} + 运费{" "}
-                            {yuan(p.freight)} − 券 {yuan(p.discount)} ={" "}
-                            {yuan(p.total)}
-                          </p>
-                        ))}
-                      </details>}
-                    </>
-                  )}
-                  {r.answer?.sources?.map((s: Row, j: number) => (
-                    s.url ? <p key={j}><a href={s.url} target="_blank" rel="noopener noreferrer">[{j+1}] {s.title}</a> · {s.relation}</p> :
-                    <div key={j}>
-                      <Link to={"post/" + s.postId}>
-                        [{j + 1}] {s.title}
-                      </Link>
-                      <details>
-                        <summary>核对原文</summary>
-                        <p className="prose">{s.excerpt}</p>
-                        <small>
-                          {s.relation} · 版本 {s.version} · 原文位置 {s.offset}{" "}
-                          · {s.method}
-                        </small>
-                      </details>
-                    </div>
-                  ))}
                   {r.state === "Completed" && r.answer && (
                     <DecisionActions run={r} />
                   )}

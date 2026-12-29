@@ -1,0 +1,15 @@
+# Preserve the local credential files. Only explicit overrides are editable.
+services:
+  server:
+    environment:
+      PB_ADMINS: ${PB_LOCAL_ADMINS:-}
+      PB_PROVIDER_DIR: /providers
+    volumes:
+      - ${PB_LOCAL_ADMIN_SOURCE:-./providers.example}:/bootstrap/admins.json:ro
+      - ../secrets/local:/providers
+  agent:
+    environment: {PB_PROVIDER_DIR: /providers}
+    volumes: ["../secrets/local:/providers:ro"]
+  worker:
+    environment: {PB_PROVIDER_DIR: /providers}
+    volumes: ["../secrets/local:/providers:ro"]

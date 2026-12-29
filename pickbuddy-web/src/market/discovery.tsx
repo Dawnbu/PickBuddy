@@ -40,7 +40,7 @@ export function HotProducts() {
             <b>{item.title}</b>
             <div className="row between">
               <strong>{yuan(item.price)}</strong>
-              <small>{item.channel}参考价</small>
+              <small>{item.channel}</small>
             </div>
           </a>
         ))}
@@ -49,21 +49,47 @@ export function HotProducts() {
   );
 }
 
-export function OfferCard({ p }: { p: Row }) {
+export function OfferList({ products }: { products: Row[] }) {
+  const [first, ...others] = products;
+  return (
+    <>
+      {others.length > 0 && <h3>首选商品</h3>}
+      <div className="grid quotes">
+        <OfferCard p={first} />
+      </div>
+      {others.length > 0 && (
+        <>
+          <h3>其他可选商品</h3>
+          <div className="grid quotes alternatives">
+            {others.map(p => <OfferCard key={p.id} p={p} difference={p.price - first.price} />)}
+          </div>
+        </>
+      )}
+    </>
+  );
+}
+
+export function OfferCard({ p, difference }: { p: Row; difference?: number }) {
+  const seller = p.seller || p.shop_name;
   return (
     <article className="panel external-offer">
+      <div className="row between">
+        <div>
+          <strong>{yuan(p.price)}</strong>
+          {difference !== undefined && (
+            <small className="price-difference">
+              {difference === 0 ? "与首选同价" : "比首选" + (difference < 0 ? "便宜 " : "贵 ") + yuan(Math.abs(difference))}
+            </small>
+          )}
+        </div>
+        <a className="button primary" href={p.url} target="_blank" rel="noopener noreferrer">
+          前往{p.channel} <ArrowUpRight size={16} />
+        </a>
+      </div>
       <b>{p.title || p.model}</b>
       {p.spec && p.spec !== (p.title || p.model) && <p>{p.spec}</p>}
-      <small>
-        {p.seller || p.shop_name || p.channel} · SKU {p.sku || p.id}
-      </small>
-      <div>
-        <strong>{yuan(p.price)}</strong>　{p.channel}参考价
-      </div>
-      <small>采集于 {date(new Date(p.observed_ms || p.observed).toISOString())}，以原站结算为准</small>
-      <a className="button primary" href={p.url} target="_blank" rel="noopener noreferrer">
-        前往{p.channel} <ArrowUpRight size={16} />
-      </a>
+      <small>{seller && seller + " · "}SKU {p.sku || p.id}</small>
+      <small>{p.channel} · {date(new Date(p.observed_ms || p.observed).toISOString())} 查询</small>
     </article>
   );
 }

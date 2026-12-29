@@ -79,31 +79,6 @@ def clear():
     assert not u.post(MEM, action="clear")
 
 
-# Purchase experience is an explicit action, based on the owner's order snapshot only.
-aid = u.post("/api/me/addresses", detail="功能回归地址")["id"]
-quote = u.post("/api/quotes", addressId=aid, items=[{"id": 1, "qty": 1}])
-order = u.post("/api/orders", quoteId=quote["quoteId"])["id"]
-url = "/api/orders/" + order
-purchase = {"action": "purchase", "orderId": order, "listingId": 1}
-u.post(MEM, expect=404, **purchase)
-u.post(url + "/payments", outcome="SUCCESS", amount=quote["payable"])
-Client("PB_TEST_STORE").post(
-    "/api/merchant/orders/" + order + "/ship",
-    version=u.get(url)["version"],
-    shipment="模拟物流",
-)
-u.post(url + "/receive", version=u.get(url)["version"])
-other.post(MEM, expect=404, **purchase)
-u.post(MEM, expect=404, **{**purchase, "listingId": 2})
-assert not u.get(MEM)
-exp = u.post(MEM, **purchase)[0]
-assert (
-    exp["strength"] == "experience"
-    and exp["body"].startswith("已购 ")
-    and order not in str(exp)
-)
-clear()
-print("PASS own completed order only, explicit purchase memory")
 r1 = remember("记住我一直不接受入耳式耳机")
 a = u.get(MEM)[0]
 assert a["strength"] == "hard" and a["sources"][0]["sid"] == r1["sid"]
@@ -265,7 +240,6 @@ pid = u.post(
     "/api/community/posts",
     title="只看知识 耳机 " + tag + " 试听心得",
     body=tag + "。地铁试听应该先比较佩戴的稳定性。",
-    listingId=1,
     relation="自费",
 )["id"]
 post = "/api/community/posts/" + str(pid)

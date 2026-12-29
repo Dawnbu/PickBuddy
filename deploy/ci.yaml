@@ -1,0 +1,4 @@
+# Temporary ports for the integration tests on a disposable runner only.
+services:
+  mysql: {ports: !override ["127.0.0.1::3306"]}
+  redis: {ports: !override ["127.0.0.1::6379"]}

@@ -172,7 +172,7 @@ class Chats {
   Object send(@PathVariable String sid, @RequestBody JsonNode b) {
     long user = uid();
     b.fieldNames().forEachRemaining(k-> require(
-      Set.of("request_id","version","text","kind","target","ignore_memory","listingId","changes","model","selection","article").contains(k)
+      Set.of("request_id","version","text","kind","target","ignore_memory","changes","model","selection","article").contains(k)
       &&(k.equals("article")||b.get(k).isValueNode()),422,"不支持的会话参数"));
     if(b.hasNonNull("article"))require(b.get("article").size()==2 && b.at("/article/id").isIntegralNumber() &&
       b.at("/article/version").isIntegralNumber(),422,"笔记参数无效");
@@ -270,7 +270,7 @@ class Chats {
       JOIN account a ON a.id=r.uid WHERE r.id=? AND r.state IN ('Pending','Running') AND a.enabled=1 AND a.consent=1""",
       rid
     );
-    return r.put("online", DecisionCredits.ONLINE);
+    return r.put("online", true);
   }
 
   @PostMapping("/internal/runs/{rid}/history")
@@ -569,24 +569,6 @@ class Chats {
       403,
       "请先开启站内 AI 研究"
     );
-    if (module.equals("memory") && body != null && body.path("action").asText().equals("purchase")) {
-      var order = db.one(
-        "SELECT snapshot FROM trade_order WHERE uid=? AND id=? AND state='DONE'",
-        user,
-        body.path("orderId").asText()
-      );
-      long listing = body.path("listingId").asLong();
-      JsonNode item = null;
-      for (var line : order.path("snapshot").path("items")) {
-        if (line.path("id").asLong() == listing) item = line;
-      }
-      require(item != null, 404, "订单中没有该商品");
-      body = obj()
-        .put("action", "save")
-        .put("scope", item.path("category").asText())
-        .put("strength", "experience")
-        .put("body", "已购 " + item.path("brand").asText() + " " + item.path("model").asText());
-    }
     var input = obj().put("uid", user).put("admin", admin);
     if (body != null) input.set("command", body);
     try {

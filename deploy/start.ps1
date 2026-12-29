@@ -1,4 +1,4 @@
-param([switch]$Rebuild,[switch]$Second,[switch]$NoSeed,[switch]$HostApps)
+param([switch]$Rebuild,[switch]$Second,[switch]$HostApps)
 $ErrorActionPreference='Stop'
 $root=Split-Path $PSScriptRoot
 Set-Location -LiteralPath $root
@@ -65,8 +65,15 @@ if($Rebuild -or !(Test-Path pickbuddy-web/dist/index.html)){
     Confirm-ExecutableResult 'vite'
 }
 if($Rebuild -or !(Test-Path $jar)){
-    mvn.cmd -B -ntp -gs deploy/settings.xml -s deploy/settings.xml "-Dmaven.repo.local=$HOME\.m2\repository" -f pickbuddy-server/pom.xml package
-    Confirm-ExecutableResult 'maven'
+    # Database integration tests require an already migrated stack.
+    $savedDb = $env:PB_DB
+    try {
+        $env:PB_DB = $null
+        mvn.cmd -B -ntp -gs deploy/settings.xml -s deploy/settings.xml "-Dmaven.repo.local=$HOME\.m2\repository" -f pickbuddy-server/pom.xml package
+        Confirm-ExecutableResult 'maven'
+    } finally {
+        $env:PB_DB = $savedDb
+    }
 }
 if ($containerApps) {
     if ($Rebuild) {

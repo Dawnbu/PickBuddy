@@ -1,8 +1,11 @@
 import { expect, test } from "@playwright/test";
 import { randomUUID } from "node:crypto";
 
+const isolated = process.env.PB_CI_SMOKE === "1" && process.env.APP_URL === "https://127.0.0.1:19443";
+test.use({ ignoreHTTPSErrors: isolated });
+
 test("社区热榜跳转、模拟订单和额度到账", async ({ page, baseURL }) => {
-  test.skip(baseURL !== "http://127.0.0.1:8027", "仅供本地模拟环境");
+  test.skip(!isolated && baseURL !== "http://127.0.0.1:8027", "仅供本地模拟环境");
   const api = page.request;
   const headers = { "X-PB-Request": "1" };
   const mode = await (await api.get("/api/shopping-mode")).json();

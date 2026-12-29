@@ -200,7 +200,7 @@ class Messaging {
           case "decision.paid" -> credits.deposit(str(payload,"order",32));
           case "decision.observed" -> discovery.observe(payload);
           case "claim.accepted" -> claims.create(payload);
-          case "reserve.confirm", "reserve.release", "reserve.return" -> claims.settle(payload, topic);
+          case "reserve.confirm", "reserve.release" -> claims.settle(payload, topic);
           case "catalog.changed" -> cache.invalidate(
             payload.get("type").asText(),
             payload.get("ref").asLong(),

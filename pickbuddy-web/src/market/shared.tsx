@@ -1,17 +1,11 @@
 import React, { useState, useEffect, useContext, createContext } from "react";
-import { Plus, ArrowUpRight } from "lucide-react";
+
+import { ArrowUpRight } from "lucide-react";
 
 export type Row = Record<string, any>;
-import { Goods } from "./goods";
-const devices = ["耳机", "手机", "相机", "键盘", "平板", "扫地机"];
-
 export function useCategories() {
-  const topics = useData("/api/listings/categories");
-  return {
-    cats: topics.filter((t) => !t.subcategory).map((t) => t.category as string),
-    children: (cat: string) =>
-      topics.filter((t) => t.category === cat && t.subcategory).map((t) => t.subcategory as string),
-  };
+  const cats = useData<string[]>("/api/community/categories", []);
+  return { cats };
 }
 export const yuan = (n: number) => "¥" + (n / 100).toLocaleString("zh-CN", { maximumFractionDigits: 2 });
 export const date = (v: string) => new Date(v).toLocaleString("zh-CN", { hour12: false });
@@ -192,127 +186,6 @@ export function Toggle({ type, id, label }: { type: string; id: number; label: s
     >
       {on ? "取消" + label : label}
     </button>
-  );
-}
-export function Art({ p }: { p: Row }) {
-  const ix = devices.indexOf(p.category),
-    seed = Number(p.id) || 1;
-  const palette = ["#d6ddeb", "#f4dcce", "#dfe5c8", "#d5eae5", "#eadff4", "#e8dfd1"];
-  const base = ["#39476d", "#e08b5a", "#525630", "#278370", "#8253a2", "#947346"];
-  const k = (ix + Math.floor(seed / 12)) % 6;
-  const col = base[k] || "#365d7b";
-  const id = React.useId().replace(/\W/g, "");
-  const grad = "url(#" + id + ")";
-  if (ix < 0) return <Goods p={p} />;
-  return (
-    <div className="art" style={{ background: palette[k] }}>
-      <svg viewBox="0 0 240 172" aria-label={p.category + "示意图"} role="img">
-        <defs>
-          <linearGradient id={id} x1="0" x2="1" y1="0" y2=".8">
-            <stop stopColor="#fff" />
-            <stop offset=".18" stopColor={col} />
-            <stop offset=".82" stopColor="#253044" />
-            <stop offset="1" stopColor={col} />
-          </linearGradient>
-        </defs>
-        <g transform="rotate(-13 120 86)" fill={grad}>
-          {ix === 0 ? (
-            <>
-              <path d="M66 97V80a54 54 0 0 1 108 0v17" stroke={grad} strokeWidth="16" fill="none" />
-              {[0, 1].map((i) => (
-                <g key={i} transform={i ? "translate(240 0) scale(-1 1)" : ""}>
-                  <rect x="65" y="81" width="32" height="67" rx="16" fill="#243044" />
-                  <rect x="51" y="86" width="36" height="59" rx="17" />
-                  <ellipse cx="65" cy="114" rx="14" ry="25" fill={col} />
-                  <path d="M62 110l4 5-5 4" fill="none" stroke="#fffd" strokeWidth="2" />
-                </g>
-              ))}
-            </>
-          ) : ix === 2 ? (
-            <>
-              <rect x="42" y="55" width="156" height="90" rx="14" />
-              <path d="M87 58l10-22h44l11 22" />
-              <rect x="54" y="47" width="24" height="9" rx="3" />
-              {[48, 40, 35, 26, 17].map((r, j) => (
-                <circle key={j} cx="127" cy="99" r={r} fill={j % 2 ? grad : "#182435"} />
-              ))}
-              <circle cx="119" cy="90" r="8" fill="#aed6ff66" />
-            </>
-          ) : ix === 3 ? (
-            <>
-              <rect x="18" y="45" width="204" height="83" rx="10" />
-              {Array.from({ length: 70 }, (_, i) => (
-                <rect
-                  key={i}
-                  x={23 + (i % 14) * 14}
-                  y={50 + Math.floor(i / 14) * 15}
-                  width="12"
-                  height="12"
-                  rx="2"
-                  fill={[0, 41, 69].includes(i) ? "#ff9359" : i % 3 ? "#efede7" : "#abb4c5"}
-                />
-              ))}
-            </>
-          ) : ix === 5 ? (
-            <>
-              <ellipse cx="120" cy="98" rx="74" ry="53" />
-              <ellipse cx="120" cy="84" rx="74" ry="53" fill="#fafafa" stroke={col} strokeWidth="2" />
-              <ellipse cx="120" cy="65" rx="23" ry="15" />
-              <ellipse cx="120" cy="59" rx="23" ry="14" fill="#e7e9ed" />
-              <path d="M58 87h124" stroke="#bcc3cf" />
-            </>
-          ) : (
-            <>
-              <rect
-                x={ix === 1 ? 81 : 43}
-                y="16"
-                width={ix === 1 ? 78 : 154}
-                height="140"
-                rx="14"
-                stroke="#212c3f"
-                strokeWidth="4"
-              />
-              {ix === 1 ? (
-                <>
-                  {[34, 54].map((y) => (
-                    <circle key={y} cx="99" cy={y} r="9" fill="#102436" stroke="#fffb" strokeWidth="2" />
-                  ))}
-                  <circle cx="120" cy="93" r="8" fill="#fff6" />
-                </>
-              ) : (
-                <path d="M55 125Q123 22 190 63Q175 140 84 145" fill={col} />
-              )}
-            </>
-          )}
-        </g>
-      </svg>
-    </div>
-  );
-}
-export function Card({ p }: { p: Row }) {
-  return (
-    <div className="card">
-      <a href={"#item/" + p.id}>
-        <Art p={p} />
-        <div className="meta">
-          {p.subcategory && <span className="kind">{p.subcategory}</span>} {p.brand} · {p.spec}
-        </div>
-        <h3>{p.model}</h3>
-        <small>
-          {p.shop_name} · {p.available > 0 ? (p.freight ? "运费 " + yuan(p.freight) : "包邮") : "暂时售罄"}
-        </small>
-      </a>
-      <div className="row between">
-        <strong>{yuan(p.total ?? p.price)}</strong>
-        <button
-          aria-label="加入购物车"
-          disabled={!p.available}
-          onClick={() => act("/api/cart/items", { listingId: p.id, qty: 1 }, "POST", "已加入购物车")}
-        >
-          <Plus size={18} />
-        </button>
-      </div>
-    </div>
   );
 }
 export function Link({ to, children }: { to: string; children: React.ReactNode }) {

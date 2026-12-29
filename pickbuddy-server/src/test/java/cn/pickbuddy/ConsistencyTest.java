@@ -13,17 +13,6 @@ import org.springframework.data.redis.core.StringRedisTemplate;
 class ConsistencyTest {
 
   @Test
-  void matchCouponScope() {
-    var coupon = Db.obj().put("shop_id", 1).put("category", "耳机").put("listing_id", 9);
-    var item = Db.obj().put("shop_id", 1).put("category", "耳机").put("id", 9);
-    assertTrue(Trade.applicable(coupon, item));
-    assertFalse(Trade.applicable(coupon, item.put("id", 10)));
-    assertFalse(Trade.applicable(coupon, item.put("id", 9).put("shop_id", 2)));
-    assertFalse(Trade.applicable(coupon, item.put("shop_id", 1).put("category", "相机")));
-    assertTrue(Trade.applicable(Db.obj(), item));
-  }
-
-  @Test
   void badRequestKey() {
     assertThrows(Problem.class, () -> Db.requestKey("x"));
     assertThrows(Problem.class, () -> Db.requestKey("space key"));
@@ -33,7 +22,7 @@ class ConsistencyTest {
   @Test
   @EnabledIfEnvironmentVariable(named = "PB_DB", matches = ".+")
   void rejectLateWriterAndOldLock() {
-    var cfg = new RedisStandaloneConfiguration("127.0.0.1", 56384);
+    var cfg = new RedisStandaloneConfiguration("127.0.0.1", Integer.getInteger("test.redis.port", 56384));
     cfg.setPassword(System.getenv("PB_DB"));
     var factory = new LettuceConnectionFactory(cfg);
     factory.afterPropertiesSet();

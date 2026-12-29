@@ -1,4 +1,4 @@
-"""Compare short, warmed bursts against 20 shop IDs; each process has separate counters."""
+"""Compare short, warmed bursts against active decision coupons; each process has separate counters."""
 
 import asyncio
 import os
@@ -17,7 +17,7 @@ async def exercise(count, concurrency):
         for i in range(index, count, concurrency):
             started = time.perf_counter()
             async with client.get(
-                f"http://127.0.0.1:8028/api/shops/{1 + (i * 17) % 20}"
+                f"http://127.0.0.1:8028/api/campaigns/{ids[i % len(ids)]}"
             ) as response:
                 response.raise_for_status()
                 await response.read()
@@ -82,6 +82,8 @@ for mode in ("off", "no-memcached", "full"):
         c = Client()
         c.http.base_url = url
         c.post("/api/auth/login", username=os.environ["PB_TEST_ADMIN"], password=os.environ["PB_TEST_ADMIN_PASSWORD"])
+        ids = [row["id"] for row in c.get("/api/campaigns")]
+        assert ids, "Create an active coupon campaign first"
         asyncio.run(exercise(800, 50))
 
         def counts():

@@ -14,7 +14,6 @@ def online(monkeypatch):
     def unexpected(*a, **kw):
         raise AssertionError("unexpected source")
 
-    monkeypatch.setattr(research, "catalog", unexpected)
     monkeypatch.setattr(research, "recall", lambda *args: [])
     monkeypatch.setattr(research.discovery, "technical", unexpected)
     monkeypatch.setattr(client, "request", unexpected)
@@ -177,8 +176,8 @@ async def test_jd_runtime_with_stubbed_model(online, monkeypatch):
                 "tool": "calculate_offers",
                 "args": {"ids": ["p1"]},
             },
-            {"action": "FINISH", "text": "已查到京东参考价"},
-            {"action": "FINISH", "text": "蓝牙耳机参考价69元", "recommend": ["p1"]},
+            {"action": "FINISH", "text": "已查到商品价格"},
+            {"action": "FINISH", "text": "蓝牙耳机售价69元", "recommend": ["p1"]},
         ]
     )
 
@@ -249,3 +248,106 @@ def test_unregistered_source_is_rejected(online):
                 "url": "https://example.org",
             },
         )
+
+
+def test_price_only_prefers_requested_model_before_limit(online, monkeypatch):
+    async def jd(*args, **kwargs):
+        return {"products": [
+            {"id": str(i), "title": title, "price": "139.90",
+             "landUrl": f"https://item.jd.com/{i}.html"}
+            for i, title in enumerate(["罗技 G304X", "罗技 G304 紫色"], 1000000)
+        ]}
+
+    monkeypatch.setattr(online.product_sources.justone_jd.client, "request", jd)
+    m = session(online, "罗技 G304 多少钱？只查商品价格，不用看评测")
+    assert set(m.missing_jobs({}, 0)) == {online.PRODUCT}
+    m.routes = [online.product_sources.Route(m.routes[0].source, 1)]
+    call(m, "search_products", "罗技 G304")
+    product, = call(m, "calculate_offers")
+    assert product["model"] == "罗技 G304 紫色"
+    assert online.planning.brief(product)["商品价格"] == 139.9
+
+
+def test_valid_offer_without_review_still_shows_price(online, monkeypatch):
+    from buddy.agent.actions import Action
+
+    async def jd(*args, **kwargs):
+        return {"products": [{
+            "id": "123456789", "landUrl": "https://item.jd.com/123456789.html",
+            "title": "蓝牙耳机 A", "price": "89.90",
+        }]}
+
+    monkeypatch.setattr(online.product_sources.justone_jd.client, "request", jd)
+    m = session(online, "预算 100 元，买蓝牙耳机")
+    m.display_model = "fixture"
+    call(m, "search_products", "蓝牙耳机")
+    m.sources = [{"id": "web-1", "title": "无关的参数文章"}]
+    action = Action(action="FINISH", text="这款适合预算有限的通勤用户。", recommend=["p1"])
+    answer = m.finish({"gaps": []}, action)
+    assert answer["text"].startswith("蓝牙耳机 A，售价 89.9 元。")
+    assert online.discovery.observations(m)[0]["studied"]
+    assert not answer["sources"]
+    action.text = "售价 89.9 元，低于预算 10.1 元。"
+    assert m.finish({"gaps": []}, action)["text"] == action.text
+    action.text = "售价 59 元。"
+    with pytest.raises(ValueError, match="价格引用与工具不符"):
+        m.finish({"gaps": []}, action)
+    action.refs = ["post-999"]
+    with pytest.raises(ValueError, match="未知引用"):
+        m.finish({"gaps": []}, action)
+
+
+def test_same_sku_across_channels_keeps_each_price_and_link(online, monkeypatch):
+    from buddy.agent.actions import Action
+    from market.product_sources.base import Offer
+
+    m = session(online, "这款耳机在哪买更划算？")
+    m.display_model = "fixture"
+    monkeypatch.setenv("FIXTURE_KEY", "test")
+
+    def route(platform, label, cents):
+        async def search(keyword):
+            return [Offer("101", "同款耳机", "黑色", "品牌店", cents, f"https://{platform}.example/101")]
+
+        source = SimpleNamespace(
+            platform=platform, label=label, credential="FIXTURE_KEY",
+            identify=lambda _: None, search=search,
+        )
+        return online.product_sources.Route(source, 1)
+
+    m.routes = [route("alpha", "甲商城", 19900), route("beta", "乙商城", 16800)]
+    call(m, "search_products", "耳机")
+    context = m.context({"gaps": [], "batches": 1}, {"role": online.ROOT, "goal": m.q, "observations": []})
+    offers = context["已核价商品"]
+    assert [(p["渠道"], p["商品价格"]) for p in offers] == [("甲商城", 199), ("乙商城", 168)]
+    for role in (online.ROOT, online.PRODUCT):
+        prompt = m.instruction(role, {})
+        assert all(name not in prompt for name in ("京东", "甲商城", "乙商城", "参考价"))
+    action = Action(action="FINISH", text="乙商城卖 168 元，比甲商城便宜 31 元。", recommend=["p2", "p1"])
+    answer = m.finish({"gaps": []}, action)
+    assert answer["text"] == action.text
+    assert [(p["channel"], p["price"], p["url"]) for p in answer["products"]] == [
+        ("乙商城", 16800, "https://beta.example/101"),
+        ("甲商城", 19900, "https://alpha.example/101"),
+    ]
+
+
+def test_only_top_pick_named_keeps_other_eligible_offers(online, monkeypatch):
+    from buddy.agent.actions import Action
+
+    async def jd(*args, **kwargs):
+        return {"products": [
+            {"id": str(sku), "title": f"蓝牙耳机 {sku}", "price": str(price),
+             "landUrl": f"https://item.jd.com/{sku}.html"}
+            for sku, price in enumerate([89, 150, 69, 99, 90], 1000000)
+        ]}
+
+    monkeypatch.setattr(online.product_sources.justone_jd.client, "request", jd)
+    m = session(online, "预算 100 元，帮我选耳机")
+    m.display_model = "fixture"
+    call(m, "search_products", "耳机")
+    action = Action(action="FINISH", text="我会选 69 元的这款。", recommend=["p3"])
+    answer = m.finish({"gaps": []}, action)
+    assert [p["price"] for p in answer["products"]] == [6900, 8900, 9900]
+    assert [p["id"] for p in m.products] == ["p3"]
+    assert m.studied == ["p3"]

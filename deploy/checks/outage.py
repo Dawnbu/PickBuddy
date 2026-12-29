@@ -24,7 +24,8 @@ sid = u.post("/sessions")["session_id"]
 try:
     broker("stop")
     t = time.perf_counter()
-    claim = u.post("/api/campaigns/2/claims")["claimId"]
+    cid = next(c["id"] for c in u.get("/api/campaigns") if c["kind"] == "LIMITED")
+    claim = u.post(f"/api/campaigns/{cid}/claims")["claimId"]
     rid = u.post(
         f"/sessions/{sid}/messages", version=0, text="推荐旅行相机", request_id=key()
     )["id"]
@@ -32,7 +33,7 @@ try:
         lambda: sql("SELECT 1 FROM outbox WHERE event_id=%s AND attempt>0", claim), 35
     )
     assert u.get("/api/claims/" + claim)["state"] == "RECORDED"
-    assert u.get("/api/listings/1")["model"] == "WH-CH720N"
+    assert u.get("/api/health")["db"] == 1
     time.sleep(max(0, 60 - (time.perf_counter() - t)))
     print(
         "broker offline",
