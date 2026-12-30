@@ -12,7 +12,7 @@
 | 在 `main` 手动选 `deploy` | 是 | 是 | 开启部署后执行 |
 | 在 `main` 手动选 `rollback` | 跳过 | 否 | 开启部署后回到上一版 |
 
-[入口工作流](../.github/workflows/ci.yml)控制触发条件与权限。[构建工作流](../.github/workflows/build.yml)在临时 Linux 机器运行 [ci.sh](../deploy/ci.sh)，执行 Python 离线测试，构建三个镜像，用临时凭据和数据卷启动 12 个容器，校验 HTTPS，再跑连接 MySQL、Redis 的 Java 测试和浏览器测试。浏览器覆盖新用户 3 次、模拟支付后 23 次、重复通知不重复到账。不调用付费选购。测试结束销毁临时卷。只在一次性工作目录中运行该脚本。
+[入口工作流](../.github/workflows/ci.yml)控制触发条件与权限。[构建工作流](../.github/workflows/build.yml)在临时 Linux 机器运行 [ci.sh](../deploy/ci.sh)，执行 Python 离线测试，构建三个镜像，用临时凭据和数据卷启动 12 个容器，校验 HTTPS，再跑连接 MySQL、Redis 的 Java 测试和浏览器测试。流水线还校验小内存编排语法，并检查活动变更是否经过 Canal 到达缓存失效消费者。浏览器覆盖新用户 3 次、模拟支付后 23 次、重复通知不重复到账。不调用付费选购。测试结束销毁临时卷。只在一次性工作目录中运行该脚本。
 
 通过后直接发布已测镜像，用完整提交 SHA 标记。`ghcr.io/dawnbu/pickbuddy-web`、`pickbuddy-server`、`pickbuddy-agent` 分别对应前端、Java 和 Python，Worker 共用 Python 镜像。Actions 摘要中的 `Release` 记录提交、部署文件指纹、三个镜像摘要。重跑同一提交可能覆盖同名标签，实际部署固定使用本次镜像摘要。保留当前和上一个版本对应的镜像。若已有同名包，需允许本仓库写入。[GitHub 镜像仓库说明](https://docs.github.com/en/packages/working-with-a-github-packages-registry/working-with-the-container-registry)
 
@@ -27,7 +27,7 @@ bash deploy/production.sh init 203.0.113.10 8443
 bash deploy/fingerprint.sh
 ```
 
-3. 给流水线单独生成一对 SSH 密钥。将公钥按下列格式作为部署用户 `~/.ssh/authorized_keys` 中的独立一行，替换示例公钥。这把钥匙只执行接收版本的命令。保留独立的运维登录方式。确保运行器能访问 SSH 端口，应用端口按实际访问来源放行。
+3. 低内存主机可先按[试运行说明](deployment.md#2-核-2g-试运行)放置标记。给流水线单独生成一对 SSH 密钥。将公钥按下列格式作为部署用户 `~/.ssh/authorized_keys` 中的独立一行，替换示例公钥。这把钥匙只执行接收版本的命令。保留独立的运维登录方式。确保运行器能访问 SSH 端口，应用端口按实际访问来源放行。
 
 ```text
 restrict,command="cd /opt/pickbuddy && bash deploy/production.sh release" ssh-ed25519 替换为公钥内容 pickbuddy-actions

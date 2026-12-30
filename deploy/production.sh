@@ -5,7 +5,9 @@ umask 077
 project=${PB_PROJECT:-pickbuddy-prod}
 envfile=secrets/services.env
 compose() {
-  docker compose -p "$project" --env-file "$envfile" -f deploy/compose.yaml -f deploy/apps.yaml -f deploy/production.yaml "$@"
+  local -a profile=()
+  if [[ -f secrets/lowmem ]]; then profile=(-f deploy/lowmem.yaml); fi
+  docker compose -p "$project" --env-file "$envfile" -f deploy/compose.yaml -f deploy/apps.yaml -f deploy/production.yaml "${profile[@]}" "$@"
 }
 init() {
   local ip=${1:?请指定服务器 IPv4 地址} port=${2:-8443}
@@ -22,9 +24,11 @@ init() {
       fi
     done
     {
-      for name in PB_DB PB_ROOT PB_CDC PB_INTERNAL; do
+      for name in PB_DB PB_ROOT PB_INTERNAL; do
         printf '%s=%s\n' "$name" "$(openssl rand -hex 32)"
       done
+      # Canal sends this value in MySQL's length-limited report-password field.
+      echo "PB_CDC=$(openssl rand -hex 16)"
       echo "PROFILE_MASTER_KEY=$(openssl rand -base64 32)"
       echo 'MODEL_BASE_URL=https://ark.cn-beijing.volces.com/api/v3'
     } > "$envfile.tmp"
