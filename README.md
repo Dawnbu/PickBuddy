@@ -57,7 +57,7 @@
 
 ## 快速开始
 
-**服务器部署** 请先读 [Linux 部署与恢复](docs/deployment.md)及 [CI/CD 自动发布](docs/cicd.md)。可以用服务器 IP 直接访问 HTTPS。首次部署前准备两组固定管理凭据，升级旧库前备份。V11 会移除旧店铺及实物交易数据。
+**服务器部署** 请先读 [Linux 部署与恢复](docs/deployment.md)、[2 核 2G 试运行](docs/deployment.md#2-核-2g-试运行)及 [CI/CD 自动发布](docs/cicd.md)。可以用服务器 IP 直接访问 HTTPS。首次部署前准备两组固定管理凭据，升级旧库前备份。V11 会移除旧店铺及实物交易数据。
 
 以下步骤适用于 **Windows + PowerShell 7**。启动脚本在本机构建前端和 Java 包，Docker Desktop 在同一个 `pickbuddy` 项目中运行 web、server、agent、worker 和基础服务。
 

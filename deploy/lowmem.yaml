@@ -1,0 +1,39 @@
+# Opt-in overlay for a small, low-traffic host. Keep CDC, AOF and durable queues.
+services:
+  mysql:
+    command:
+      - --server-id=404
+      - --log-bin-trust-function-creators=1
+      - --log-bin=pb-bin
+      - --binlog-format=ROW
+      - --mysql-native-password=ON
+      - --innodb-buffer-pool-size=48M
+      - --innodb-log-buffer-size=8M
+      - --max-connections=32
+      - --table-open-cache=256
+      - --table-definition-cache=400
+      - --performance-schema-digests-size=512
+      - --performance-schema-events-statements-history-long-size=256
+      - --performance-schema-max-thread-instances=128
+    environment: {MALLOC_ARENA_MAX: "2"}
+  canal:
+    # startup.sh appends JAVA_OPTS after the image's 2G/3G/1G heap defaults.
+    environment:
+      JAVA_OPTS: "-Xms48m -Xmx192m -Xmn32m -XX:+UseSerialGC -XX:TieredStopAtLevel=1 -XX:ActiveProcessorCount=2"
+  server:
+    command: ["java", "-XX:ActiveProcessorCount=2", "-XX:+UseSerialGC", "-XX:TieredStopAtLevel=1", "-Xms48m", "-Xmx224m", "-jar", "/server.jar"]
+    environment:
+      SPRING_DATASOURCE_HIKARI_MAXIMUMPOOLSIZE: "10"
+      SPRING_DATASOURCE_HIKARI_MINIMUMIDLE: "2"
+      SPRING_DATASOURCE_HIKARI_INITIALIZATIONFAILTIMEOUT: "30000"
+      MALLOC_ARENA_MAX: "2"
+  postgres:
+    command: ["postgres", "-c", "shared_buffers=32MB", "-c", "max_connections=32", "-c", "work_mem=2MB", "-c", "maintenance_work_mem=16MB"]
+  milvus:
+    environment: {GOMEMLIMIT: "128MiB"}
+  etcd:
+    environment: {GOMEMLIMIT: "48MiB", GOMAXPROCS: "2"}
+  agent:
+    environment: {MALLOC_ARENA_MAX: "2"}
+  worker:
+    environment: {MALLOC_ARENA_MAX: "2"}

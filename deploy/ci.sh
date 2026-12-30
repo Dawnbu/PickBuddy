@@ -30,6 +30,7 @@ compose() {
 }
 trap 'compose down -v --timeout 10' EXIT
 compose config -q
+compose -f deploy/lowmem.yaml config -q
 compose build web server agent
 compose up -d --no-build --wait --wait-timeout 300
 export APP_URL=https://127.0.0.1:$PB_PORT
@@ -42,4 +43,21 @@ test -n "$PB_DB"
 mvn -B -ntp -gs deploy/settings.xml -s deploy/settings.xml -f pickbuddy-server/pom.xml verify \
   -Dtest.mysql.port="${mysql##*:}" -Dtest.redis.port="${redis##*:}"
 PB_CI_SMOKE=1 npm --prefix pickbuddy-web test
+# A running Canal container can still fail to register as a MySQL replica.
+ci_mysql() {
+  compose exec -T mysql sh -c 'MYSQL_PWD="$MYSQL_PASSWORD" mysql -ubuddy -N pickbuddy'
+}
+ci_mysql <<<"UPDATE campaign SET title='CI CDC check' ORDER BY id LIMIT 1"
+for _ in {1..30}; do
+  delivered=$(ci_mysql <<'SQL'
+SELECT COUNT(*) FROM inbox i JOIN outbox o USING(event_id)
+JOIN campaign c ON c.id=o.body->>'$.ref' AND c.version=o.body->>'$.version'
+WHERE c.title='CI CDC check' AND o.topic='catalog.changed' AND o.body->>'$.source'='canal'
+  AND o.body->>'$.type'='campaign' AND i.group_id='pb.cache.invalidate';
+SQL
+  )
+  if (( delivered > 0 )); then break; fi
+  sleep 1
+done
+(( delivered > 0 )) || { echo "Canal cache invalidation was not delivered"; exit 1; }
 if [[ -n ${GITHUB_OUTPUT:-} ]]; then echo "tag=$PB_PROJECT" >> "$GITHUB_OUTPUT"; fi
